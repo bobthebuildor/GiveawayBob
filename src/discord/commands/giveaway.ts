@@ -1,0 +1,140 @@
+import { SlashCommandBuilder, ChatInputCommandInteraction, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, TextChannel, MessageFlags, ForumChannel, ThreadChannel } from 'discord.js';
+import ms from 'ms';
+import { db, GiveawayRow } from '../../db';
+import { endGiveaway, pickWinners } from '../../giveawayManager';
+
+export const data = new SlashCommandBuilder()
+    .setName('giveaway')
+    .setDescription('Manage giveaways')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommand((sub) =>
+        sub
+            .setName('start')
+            .setDescription('Start a new giveaway')
+            .addStringOption((opt) =>
+                opt.setName('duration').setDescription('e.g: 10m, 1h, 2d').setRequired(true)
+            )
+            .addIntegerOption((opt) =>
+                opt.setName('winners').setDescription('Number of winners').setRequired(true)
+            )
+            .addStringOption((opt) =>
+                opt.setName('prize').setDescription('Prize name (or Steam link)').setRequired(true)
+            )
+    )
+    .addSubcommand((sub) =>
+        sub
+            .setName('end')
+            .setDescription('End an active giveaway immediatly')
+            .addStringOption((opt) =>
+                opt.setName('message_id').setDescription("The giveaway's message ID").setRequired(true)
+            )  
+    )
+    .addSubcommand((sub) =>
+        sub
+            .setName('reroll')
+            .setDescription('Pick new winners for a giveaway')
+            .addStringOption((opt) =>
+                opt.setName('message_id').setDescription("The giveaway's message ID").setRequired(true)
+            )
+            .addIntegerOption((opt) =>
+                opt.setName('winners').setDescription("Custom amount of new winners").setRequired(false)
+            )
+    );
+
+export async function execute(interaction: ChatInputCommandInteraction) {
+    const subcommand = interaction.options.getSubcommand();
+
+    if (subcommand === 'start') { await start(interaction); return;}
+    if (subcommand === 'reroll') { await reroll(interaction); return;}
+    if (subcommand === 'end') { await end(interaction); return;}
+}
+
+async function start(interaction: ChatInputCommandInteraction) {
+    const durationStr = interaction.options.getString('duration', true);
+    const winnerCount = interaction.options.getInteger('winners', true);
+    const prize = interaction.options.getString('prize', true);
+
+    const durationMs = ms(durationStr as ms.StringValue);
+    if (!durationMs || durationMs < 5000) {
+        await interaction.reply({ content: 'Duration must be at least **5** seconds.', flags: MessageFlags.Ephemeral });
+        return;
+    }
+
+    const endTime = Date.now() + durationMs;
+    const endTimestamp = Math.floor(endTime / 1000);
+
+    const embed = new EmbedBuilder()
+        .setTitle(`${prize}`)
+        .setDescription(
+            `Click the button below to enter!\n\n` +
+            `**Ends:** <t:${endTimestamp}:R> (<t:${endTimestamp}:f>)\n` +
+            `**Winners:** ${winnerCount}\n` +
+            `**Entries:** 0`
+        )
+        .setColor(0x5865f2)
+        .setTimestamp(endTime);
+    
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+            .setCustomId('join_giveaway')
+            .setLabel('Enter')
+            .setEmoji('🎉')
+            .setStyle(ButtonStyle.Primary)
+    );
+
+    await interaction.reply({
+        embeds: [embed],
+        components: [row]
+    });
+    const message = await interaction.fetchReply();
+
+    db.prepare(
+        `INSERT INTO giveaways (message_id, channel_id, guild_id, prize, winner_count, end_time)
+        VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(message.id, interaction.channelId, interaction.guildId!, prize, winnerCount, endTime);
+}
+
+async function reroll(interaction: ChatInputCommandInteraction) {
+    const messageId = interaction.options.getString('message_id', true);
+    let count = interaction.options.getInteger('winners', false);
+
+    const giveaway = db
+      .prepare('SELECT * FROM giveaways WHERE message_id = ?')
+      .get(messageId) as GiveawayRow | undefined;
+    
+    if (!giveaway || giveaway.ended === 0) {
+        await interaction.reply({
+            content: 'Giveaway not found or has not ended yet.',
+            flags: [ MessageFlags.Ephemeral ]
+        });
+        return;
+    }
+
+    if (count === null) {
+        count = giveaway?.winner_count ?? null;
+    }
+
+    const winners = pickWinners(messageId, count);
+    if (winners.length === 0) {
+        await interaction.reply({ content: 'No entrants to reroll from.', flags: [ MessageFlags.Ephemeral ]});
+        return;
+    }
+
+    const winnerText = winners.map((id) => `<@${id}>`).join(', ');
+    
+    if (interaction.channel instanceof TextChannel || interaction.channel instanceof ThreadChannel) {
+      await interaction.channel.send(
+        `Congratulations ${winnerText}! You've won the **${giveaway.prize}**.`
+      );
+    }
+}
+
+async function end(interaction: ChatInputCommandInteraction) {
+    const messageId = interaction.options.getString('message_id', true);
+    const ended = await endGiveaway(interaction.client, messageId);
+
+    await interaction.reply({
+        content: ended ? 'Giveaway ended.' : 'Could not find an active giveaway with that message ID.',
+        flags: [ MessageFlags.Ephemeral ]
+    });
+}
