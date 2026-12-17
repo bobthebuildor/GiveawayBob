@@ -133,8 +133,8 @@ async function start(interaction: ChatInputCommandInteraction) {
     const message = await interaction.fetchReply();
 
     db.prepare(
-        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, steam_id, prize_image, requires_steam, key, winner_count, end_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, steam_id, prize_image, requires_steam, key, winner_count, end_time, winners)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
         message.id, 
         interaction.channelId, 
@@ -146,7 +146,9 @@ async function start(interaction: ChatInputCommandInteraction) {
         requiresSteam? 1 : 0,
         steamKey?.toString() || null,
         winnerCount, 
-        endTime);
+        endTime,
+        null
+    );
 }
 
 async function reroll(interaction: ChatInputCommandInteraction) {
@@ -183,7 +185,7 @@ async function reroll(interaction: ChatInputCommandInteraction) {
         return;
     }
 
-    const winnerText = winners.map((id) => `<@${id}>`).join(', ');
+    const winnerText = winners.map((w) => `<@${w.discord_id}>`).join(', ');
     
     if (interaction.channel instanceof TextChannel || interaction.channel instanceof ThreadChannel) {
         if (giveaway.prize.includes("https://s.team/a/")) { giveaway.prize = giveaway.prize.replace(/\(([^)]+)\)/g, '(<$1>)'); };

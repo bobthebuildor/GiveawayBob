@@ -3,7 +3,7 @@ import { Client, GatewayIntentBits, Events, MessageFlags, ContainerBuilder, Text
 import * as giveawayCommand from './discord/commands/giveaway';
 import * as linkSteamCommand from './discord/commands/linkSteam';
 import { startGiveawayManager } from './giveawayManager';
-import { db, GiveawayRow, User } from './db';
+import { db, GiveawayRow, User, Winner } from './db';
 import { ownsGame } from './steamUtils';
 import { startAuthServer } from './web/steamAuth';
 
@@ -17,19 +17,20 @@ const client = new Client({
     partials: [Partials.Channel],
 });
 
-export async function sendKey(giveaway: GiveawayRow, winners: string[]) {
+export async function sendKey(giveaway: GiveawayRow, winners: Winner[]) {
     if (!giveaway.key) { return; }
 
     const keys = giveaway.key.split(',').map((k) => k.trim()).filter(Boolean);
 
-    for (const [index, winnerId] of winners.entries()) {
+    for (const [index, winner] of winners.entries()) {
         const key = keys[index];
         if (!key) {
-            console.warn(`No key available for winner ${winnerId} (index ${index})`)
+            console.warn(`No key available for winner ${winner.discord_id} (index ${index})`)
+            continue;
         }
 
         try {
-            const user = await client.users.fetch(winnerId);
+            const user = await client.users.fetch(winner.discord_id);
             
             const messageContent =
                 `Congratulations! You have won ${giveaway.prize} from a [giveaway](https://discord.com/channels/${giveaway.guild_id}/${giveaway.channel_id}/${giveaway.message_id}) in ${process.env.MAIN_GUILD_NAME}.\n` +
@@ -40,7 +41,7 @@ export async function sendKey(giveaway: GiveawayRow, winners: string[]) {
 
             await user.send(messageContent);
         } catch (error) {
-            console.error(`Failed to send key to ${winnerId}`, error)
+            console.error(`Failed to send key to ${winner.discord_id}`, error)
         }
     }
 }
@@ -88,7 +89,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
                     .get(interaction.user.id) as User | undefined;
                 
                 if (user === undefined) {
-                    await interaction.editReply({ content: `Please link your Steam account in <#${process.env.VERIFICATION_CHANNEL}>.`});
+                    await interaction.editReply({ content: `Please link your Steam account ysing the \`/linksteam\` command.`});
                     return;
                 }
 

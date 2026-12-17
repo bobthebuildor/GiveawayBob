@@ -22,7 +22,8 @@ db.exec(`
         key TEXT,
         winner_count INTEGER NOT NULL,
         end_time INTEGER NOT NULL,
-        ended INTEGER DEFAULT 0
+        ended INTEGER DEFAULT 0,
+        winners TEXT
     );
 
     CREATE TABLE IF NOT EXISTS entries (
@@ -42,6 +43,7 @@ function ensureColumn(table: string, column: string, definition: string) {
 }
 
 ensureColumn('giveaways', 'key', 'TEXT');
+ensureColumn('giveaways', 'winners', 'TEXT');
 
 export interface GiveawayRow {
   message_id: string;
@@ -56,10 +58,17 @@ export interface GiveawayRow {
   winner_count: number;
   end_time: number;
   ended: number;
+  winners: string | null;
 }
 
 export interface User {
     discord_id: string;
     steam_id: string;
     linked_at: number;
+}
+
+export interface Winner {
+    discord_id: string;
+    has_submitted_proof: boolean;
+    times_reminded: number;
 }

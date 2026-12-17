@@ -1,6 +1,8 @@
-import { Client, TextChannel, ActionRowBuilder, ButtonBuilder, ButtonStyle, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryItemBuilder} from 'discord.js';
-import { db, GiveawayRow } from './db';
+import { Client, TextChannel, ActionRowBuilder, ButtonBuilder, ButtonStyle, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryItemBuilder, messageLink} from 'discord.js';
+import { db, GiveawayRow, Winner } from './db';
 import { sendKey } from '.';
+
+const remindedWinners = new Set<string>();
 
 export function startGiveawayManager(client: Client) {
     setInterval(async () => {
@@ -12,22 +14,78 @@ export function startGiveawayManager(client: Client) {
         for (const giveaway of expired) {
             await endGiveaway(client, giveaway.message_id);
         }
+
+        const ended = db
+            .prepare('SELECT * FROM giveaways WHERE ended = 1 AND winners IS NOT NULL')
+            .all() as unknown as GiveawayRow[];
+        
+        for (const giveaway of ended) {
+            let winners: Winner[];
+            
+            try {
+                winners = JSON.parse(giveaway.winners!);
+            } catch {
+                continue;
+            }
+
+            const missingProof = winners.filter((w) => !w.has_submitted_proof);
+            if (missingProof.length === 0) continue;
+
+            for (const winner of missingProof) {
+                const reminderKey = `${giveaway.message_id}:${winner.discord_id}`
+                if (remindedWinners.has(reminderKey)) continue;
+
+                const gracePeriodMs = 24 * 60 * 60 * 1000;
+                if (now - giveaway.end_time < gracePeriodMs) continue;
+
+                remindedWinners.add(reminderKey);
+
+                try {
+                    const user = await client.users.fetch(winner.discord_id);
+                    await user.send(
+                        `Friendly reminder: please send proof of redemption for ${giveaway.prize} from the giveaway in ${process.env.MAIN_GUILD_NAME}.`
+                    )
+
+                    winner.times_reminded = (winner.times_reminded ?? 0) + 1;
+
+                    db.prepare(`UPDATE giveaways SET winners = ? WHERE message_id = ?`).run(
+                        JSON.stringify(winners),
+                        giveaway.message_id
+                    );
+
+                } catch (error) {
+                    console.error(`Failed to remind ${winner.discord_id}:`, error)
+                }
+            }
+        }
+
     }, 5000);
 };
 
-export function pickWinners(messageId: string, count: number): string[] {
+export function pickWinners(messageId: string, count: number): Winner[] {
     const rows = db
         .prepare('SELECT discord_id FROM entries WHERE message_id = ?')
         .all(messageId) as unknown as { discord_id: string }[];
     
     const pool = rows.map((r) => r.discord_id);
-    const winners: string[] = [];
+    const winners: Winner[] = [];
     const limit = Math.min(count, pool.length);
 
     for (let i = 0; i < limit; i++) {
         const idx = Math.floor(Math.random() * pool.length);
-        winners.push(pool.splice(idx, 1)[0]);
+        const discord_id = pool.splice(idx, 1)[0];
+        winners.push({
+            discord_id,
+            has_submitted_proof: false,
+            times_reminded: 0,
+        });
     }
+
+    
+    db.prepare(`UPDATE giveaways SET winners = ? WHERE message_id = ?`).run(
+        JSON.stringify(winners),
+        messageId
+    );
 
     return winners;
 }
@@ -52,7 +110,7 @@ export async function endGiveaway(client: Client, messageId: string): Promise<bo
         db.prepare('SELECT COUNT(*) as count FROM entries WHERE message_id = ?').get(messageId) as unknown as { count: number }
     ).count;
 
-    const winnerText = winners.length > 0 ? winners.map((id) => `<@${id}>`).join(', ') : 'No valid entries.';
+    const winnerText = winners.length > 0 ? winners.map((winner) => `<@${winner.discord_id}>`).join(', ') : 'No valid entries.';
 
     const disabledRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
