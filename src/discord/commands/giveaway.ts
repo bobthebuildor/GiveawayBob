@@ -1,7 +1,8 @@
-import { SlashCommandBuilder, ChatInputCommandInteraction, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, TextChannel, MessageFlags, ForumChannel, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder } from 'discord.js';
+import { SlashCommandBuilder, ChatInputCommandInteraction, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, TextChannel, MessageFlags, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder } from 'discord.js';
 import ms from 'ms';
 import { db, GiveawayRow } from '../../db';
 import { endGiveaway, pickWinners } from '../../giveawayManager';
+import { getSteamName, SteamReply } from '../../steamUtils';
 
 const STEAM_HOSTS = new Set([
   'store.steampowered.com',
@@ -13,7 +14,6 @@ const STEAM_HOSTS = new Set([
 export const data = new SlashCommandBuilder()
     .setName('giveaway')
     .setDescription('Manage giveaways')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
         sub
             .setName('start')
@@ -26,6 +26,9 @@ export const data = new SlashCommandBuilder()
             )
             .addStringOption((opt) =>
                 opt.setName('prize').setDescription('Prize name (or Steam link)').setRequired(true)
+            )
+            .addBooleanOption((opt) =>
+                opt.setName('is_game').setDescription('Is this giveaway for a game?').setRequired(true)
             )
     )
     .addSubcommand((sub) =>
@@ -48,11 +51,6 @@ export const data = new SlashCommandBuilder()
             )
     );
 
-export interface SteamReply {
-    name: string,
-    header_image: string
-}
-
 export async function execute(interaction: ChatInputCommandInteraction) {
     const subcommand = interaction.options.getSubcommand();
 
@@ -64,18 +62,22 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 async function start(interaction: ChatInputCommandInteraction) {
     const durationStr = interaction.options.getString('duration', true);
     const winnerCount = interaction.options.getInteger('winners', true);
+    const requiresSteam = interaction.options.getBoolean('is_game', true);
     const rawPrize = interaction.options.getString('prize', true);
 
     const appId = getSteamAppId(rawPrize);
     const steamInfo = appId ? await getSteamName(appId) : null;
-    const prize = `[${steamInfo?.name}](https://s.team/a/${appId})`;
+    const prize = steamInfo !== null ? `[${steamInfo?.name}](https://s.team/a/${appId})` : rawPrize;
 
-    const image = new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder({
-        description: "Game Image",
-        media: {
-            url: steamInfo?.header_image ?? 'https://developers.elementor.com/docs/assets/img/elementor-placeholder-image.png'
-        }
-    }))
+    let image = null;
+    if (steamInfo !== null) {
+        image = new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder({
+            description: "Game Image",
+            media: {
+                url: steamInfo?.header_image
+            }
+        }))
+    }
 
     const durationMs = ms(durationStr as ms.StringValue);
     if (!durationMs || durationMs < 5000) {
@@ -90,7 +92,7 @@ async function start(interaction: ChatInputCommandInteraction) {
         .setAccentColor(0x5865f2)
         .addTextDisplayComponents( new TextDisplayBuilder().setContent(`## ${prize}`) )
     
-    if (image) embed.addMediaGalleryComponents(image);
+    if (image && image !== null) embed.addMediaGalleryComponents(image);
     
     embed.addTextDisplayComponents( new TextDisplayBuilder().setContent(
             `**Ends:** <t:${endTimestamp}:R> (<t:${endTimestamp}:f>)\n` +
@@ -116,9 +118,19 @@ async function start(interaction: ChatInputCommandInteraction) {
     const message = await interaction.fetchReply();
 
     db.prepare(
-        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, prize_image, winner_count, end_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(message.id, interaction.channelId, interaction.guildId!, interaction.user.id, prize, steamInfo?.header_image || "https://developers.elementor.com/docs/assets/img/elementor-placeholder-image.png", winnerCount, endTime);
+        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, steam_id, prize_image, requires_steam, winner_count, end_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+        message.id, 
+        interaction.channelId, 
+        interaction.guildId!, 
+        interaction.user.id, 
+        prize, 
+        appId, 
+        steamInfo?.header_image || null,
+        requiresSteam? 1 : 0,   
+        winnerCount, 
+        endTime);
 }
 
 async function reroll(interaction: ChatInputCommandInteraction) {
@@ -132,6 +144,14 @@ async function reroll(interaction: ChatInputCommandInteraction) {
     if (!giveaway || giveaway.ended === 0) {
         await interaction.reply({
             content: 'Giveaway not found or has not ended yet.',
+            flags: [ MessageFlags.Ephemeral ]
+        });
+        return;
+    }
+
+    if (interaction.user.id !== giveaway.host && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        await interaction.reply({
+            content: "This isn't your giveaway.",
             flags: [ MessageFlags.Ephemeral ]
         });
         return;
@@ -160,6 +180,27 @@ async function reroll(interaction: ChatInputCommandInteraction) {
 
 async function end(interaction: ChatInputCommandInteraction) {
     const messageId = interaction.options.getString('message_id', true);
+
+    const giveaway = db
+      .prepare('SELECT * FROM giveaways WHERE message_id = ?')
+      .get(messageId) as GiveawayRow | undefined;
+
+    if (!giveaway) {
+        await interaction.reply({
+            content: "Giveaway not found.",
+            flags: [ MessageFlags.Ephemeral ]
+        });
+        return;
+    }
+
+    if (interaction.user.id !== giveaway.host && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+        await interaction.reply({
+            content: "This isn't your giveaway.",
+            flags: [ MessageFlags.Ephemeral ]
+        });
+        return;
+    }
+
     const ended = await endGiveaway(interaction.client, messageId);
 
     await interaction.reply({
@@ -182,21 +223,4 @@ export function getSteamAppId(input: string): string | null {
   } catch {
     return null;
   }
-}
-
-export async function getSteamName(appId: string): Promise<SteamReply | null> {
-    try {
-        const res = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appId}`)
-        if (!res.ok) return null;
-
-        const json = (await res.json()) as Record<
-            string,
-            { success: boolean; data?: { name?: string, header_image: string } }
-        >;
-
-        const entry = json[appId];
-        return entry?.success && entry.data?.name && entry.data?.header_image ? {name: entry.data.name, header_image: entry.data.header_image} : null;
-    } catch {
-        return null;
-    }
 }

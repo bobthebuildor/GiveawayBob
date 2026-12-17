@@ -15,7 +15,9 @@ db.exec(`
         guild_id TEXT NOT NULL,
         host TEXT NOT NULL,
         prize TEXT NOT NULL,
+        steam_id TEXT,
         prize_image TEXT,
+        requires_steam INTEGER DEFAULT 1,
         winner_count INTEGER NOT NULL,
         end_time INTEGER NOT NULL,
         ended INTEGER DEFAULT 0
@@ -34,8 +36,16 @@ export interface GiveawayRow {
   guild_id: string;
   host: string;
   prize: string;
-  prize_image: string;
+  steam_id?: string;
+  prize_image?: string;
+  requires_steam: number;
   winner_count: number;
   end_time: number;
   ended: number;
+}
+
+export interface User {
+    discord_id: string;
+    steam_id: string;
+    linked_at: number;
 }

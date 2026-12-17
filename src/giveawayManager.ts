@@ -1,4 +1,4 @@
-import { Client, TextChannel, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Guild, ThreadAutoArchiveDuration, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryItemBuilder} from 'discord.js';
+import { Client, TextChannel, ActionRowBuilder, ButtonBuilder, ButtonStyle, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryItemBuilder} from 'discord.js';
 import { db, GiveawayRow } from './db';
 
 export function startGiveawayManager(client: Client) {
@@ -64,14 +64,20 @@ export async function endGiveaway(client: Client, messageId: string): Promise<bo
     const endedEmbed = new ContainerBuilder()
         .setAccentColor(0x2b2d31)
         .addTextDisplayComponents( new TextDisplayBuilder().setContent(`## ${giveaway.prize}`) )
-        .addMediaGalleryComponents((gallery) => gallery.addItems(
-            new MediaGalleryItemBuilder({
-                description: "Game Image",
-                media: {
-                    url: giveaway.prize_image
-                }
-            })
-        ))
+    
+    const prizeImage = giveaway.prize_image;
+    if (typeof prizeImage === 'string' && /^(https?:\/\/|attachment:\/\/)/i.test(prizeImage)) {
+        endedEmbed.addMediaGalleryComponents((gallery) =>
+            gallery.addItems(
+                new MediaGalleryItemBuilder({
+                    description: 'Game Image',
+                    media: { url: prizeImage },
+                })
+            )
+        );
+    }
+
+    endedEmbed
         .addTextDisplayComponents( new TextDisplayBuilder().setContent(
             `**Ended:** <t:${Math.floor(giveaway.end_time / 1000)}:R> (<t:${Math.floor(giveaway.end_time / 1000)}:f>)\n` +
             `**Hosted by:** <@${giveaway.host}>\n` +
