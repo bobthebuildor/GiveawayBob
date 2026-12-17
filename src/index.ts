@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { Client, GatewayIntentBits, Events, MessageFlags, ContainerBuilder, TextDisplayBuilder, ButtonBuilder, ActionRowBuilder, ButtonStyle, MediaGalleryItemBuilder } from 'discord.js';
+import { Client, GatewayIntentBits, Events, MessageFlags, ContainerBuilder, TextDisplayBuilder, ButtonBuilder, ActionRowBuilder, ButtonStyle, MediaGalleryItemBuilder, Partials, ChannelType } from 'discord.js';
 import * as giveawayCommand from './discord/commands/giveaway';
 import * as linkSteamCommand from './discord/commands/linkSteam';
 import { startGiveawayManager } from './giveawayManager';
@@ -7,8 +7,14 @@ import { db, GiveawayRow, User } from './db';
 import { ownsGame } from './steamUtils';
 import { startAuthServer } from './web/steamAuth';
 
+const GIVEAWAY_LINK_REGEX = /https:\/\/discord\.com\/channels\/\d+\/\d+\/\d+/;
+
 const client = new Client({
-    intents: [GatewayIntentBits.Guilds]
+    intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.DirectMessages,
+    ],
+    partials: [Partials.Channel],
 });
 
 export async function sendKey(giveaway: GiveawayRow, winners: string[]) {
@@ -26,11 +32,11 @@ export async function sendKey(giveaway: GiveawayRow, winners: string[]) {
             const user = await client.users.fetch(winnerId);
             
             const messageContent =
-                `Congratulations! You have won ${giveaway.prize} from a giveaway in ${process.env.MAIN_GUILD_NAME}.\n` +
+                `Congratulations! You have won ${giveaway.prize} from a [giveaway](https://discord.com/channels/${giveaway.guild_id}/${giveaway.channel_id}/${giveaway.message_id}) in ${process.env.MAIN_GUILD_NAME}.\n` +
                 `Please redeem your key as soon as possible and send proof of redemption in this DM.\n\n` +
                 `Key for ${giveaway.prize}: ||\`${key}\`||\n\n` +
                 `> How do I send you proof of redemption?\n` +
-                `Simple! Just visit [this link](<https://store.steampowered.com/account/licenses/>) and take a screenshot. You may blur out personal information, but the game name **must** be visible.` 
+                `Simple! Just visit [this link](<https://store.steampowered.com/account/licenses/>), take a screenshot and reply to this message with it. You may blur out personal information, but the game name **must** be visible.\n\n`
 
             await user.send(messageContent);
         } catch (error) {
@@ -168,6 +174,40 @@ client.on(Events.InteractionCreate, async (interaction) => {
                     .editReply({ content: 'Something went wrong. Please try again.' })
                     .catch(() => {});
             }
+        }
+    }
+})
+
+client.on('messageCreate', async (message) => {
+    if (message.author.bot) return;
+
+    if (message.channel.type === ChannelType.DM && message.attachments.size > 0) {
+        if (!message.reference?.messageId) {
+            await message.reply('Please **reply** directly to the giveaway winner message with your screenshot.');
+            return;
+        }
+        const repliedMessage = await message.fetchReference();
+
+        const match = repliedMessage.content.match(GIVEAWAY_LINK_REGEX);
+        const giveawayLink = match ? match[0] : null;
+
+        if (!giveawayLink) {
+            await message.reply('Could not find a giveaway link in the message you replied to.');
+            return;
+        }
+
+        const proofChannelId = process.env.PROOF_CHANNEL_ID;
+        if (!proofChannelId) { return; }
+
+        const proofChannel = await client.channels.fetch(`${process.env.PROOF_CHANNEL_ID}`);
+
+
+        if (proofChannel?.isSendable()) {
+            const imageUrls = message.attachments.map((a) => a.url);
+            await proofChannel.send({
+                content: `Proof received from <@${message.author.id}> (${message.author.tag}) for [this giveaway](${giveawayLink}):\n` +
+                `${imageUrls.join('\n')}`
+            })
         }
     }
 })
