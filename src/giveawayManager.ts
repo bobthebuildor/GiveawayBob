@@ -1,4 +1,4 @@
-import { Client, TextChannel, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Guild, ThreadAutoArchiveDuration, ThreadChannel} from 'discord.js';
+import { Client, TextChannel, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Guild, ThreadAutoArchiveDuration, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryItemBuilder} from 'discord.js';
 import { db, GiveawayRow } from './db';
 
 export function startGiveawayManager(client: Client) {
@@ -61,20 +61,33 @@ export async function endGiveaway(client: Client, messageId: string): Promise<bo
             .setDisabled(true)
     );
 
-    const endedEmbed = EmbedBuilder.from(message.embeds[0])
-        .setColor(0x2b2d31)
-        .setDescription(
-            `**Winner(s):** ${winnerText}\n` +
-            `**Total Entries:** ${totalEntries}`
-    );
+    const endedEmbed = new ContainerBuilder()
+        .setAccentColor(0x2b2d31)
+        .addTextDisplayComponents( new TextDisplayBuilder().setContent(`## ${giveaway.prize}`) )
+        .addMediaGalleryComponents((gallery) => gallery.addItems(
+            new MediaGalleryItemBuilder({
+                description: "Game Image",
+                media: {
+                    url: giveaway.prize_image
+                }
+            })
+        ))
+        .addTextDisplayComponents( new TextDisplayBuilder().setContent(
+            `**Ended:** <t:${Math.floor(giveaway.end_time / 1000)}:R> (<t:${Math.floor(giveaway.end_time / 1000)}:f>)\n` +
+            `**Hosted by:** <@${giveaway.host}>\n` +
+            `**Winners:** ${winnerText}\n` +
+            `**Entries:** ${totalEntries}`
+        ))
+        .addActionRowComponents(disabledRow)
 
-    await message.edit({ embeds: [endedEmbed], components: [disabledRow] });
+    await message.edit({ components: [endedEmbed] });
 
     if (winners.length > 0) {
-        if (giveaway.prize.includes("https://s.team/a/")) { await channel.send(`Congratulations ${winnerText}! You won **<${giveaway.prize}>**!`); }
-        else { await channel.send(`Congratulations ${winnerText}! You won **${giveaway.prize}**!`); }
+        if (giveaway.prize.includes("https://s.team/a/")) { giveaway.prize = giveaway.prize.replace(/\(([^)]+)\)/g, '(<$1>)'); }
+        await message.reply(`Congratulations ${winnerText}! You won **${giveaway.prize}**!`);
     } else {
-        await channel.send(`The giveaway for **${giveaway.prize}** ended with no entries.`);
+        if (giveaway.prize.includes("https://s.team/a/")) { giveaway.prize = giveaway.prize.replace(/\(([^)]+)\)/g, '(<$1>)'); }
+        await message.reply(`The giveaway for **${giveaway.prize}** ended with no entries.`);
     }
 
     return true;

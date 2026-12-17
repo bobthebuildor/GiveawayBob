@@ -13,7 +13,9 @@ db.exec(`
         message_id TEXT PRIMARY KEY,
         channel_id TEXT NOT NULL,
         guild_id TEXT NOT NULL,
+        host TEXT NOT NULL,
         prize TEXT NOT NULL,
+        prize_image TEXT,
         winner_count INTEGER NOT NULL,
         end_time INTEGER NOT NULL,
         ended INTEGER DEFAULT 0
@@ -30,7 +32,9 @@ export interface GiveawayRow {
   message_id: string;
   channel_id: string;
   guild_id: string;
+  host: string;
   prize: string;
+  prize_image: string;
   winner_count: number;
   end_time: number;
   ended: number;

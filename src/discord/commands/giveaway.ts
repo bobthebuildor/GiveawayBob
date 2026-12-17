@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, ChatInputCommandInteraction, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, TextChannel, MessageFlags, ForumChannel, ThreadChannel } from 'discord.js';
+import { SlashCommandBuilder, ChatInputCommandInteraction, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, TextChannel, MessageFlags, ForumChannel, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder } from 'discord.js';
 import ms from 'ms';
 import { db, GiveawayRow } from '../../db';
 import { endGiveaway, pickWinners } from '../../giveawayManager';
@@ -70,6 +70,13 @@ async function start(interaction: ChatInputCommandInteraction) {
     const steamInfo = appId ? await getSteamName(appId) : null;
     const prize = `[${steamInfo?.name}](https://s.team/a/${appId})`;
 
+    const image = new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder({
+        description: "Game Image",
+        media: {
+            url: steamInfo?.header_image ?? 'https://developers.elementor.com/docs/assets/img/elementor-placeholder-image.png'
+        }
+    }))
+
     const durationMs = ms(durationStr as ms.StringValue);
     if (!durationMs || durationMs < 5000) {
         await interaction.reply({ content: 'Duration must be at least **5** seconds.', flags: MessageFlags.Ephemeral });
@@ -79,16 +86,18 @@ async function start(interaction: ChatInputCommandInteraction) {
     const endTime = Date.now() + durationMs;
     const endTimestamp = Math.floor(endTime / 1000);
 
-    const embed = new EmbedBuilder()
-        .setTitle(`${prize}`)
-        .setDescription(
-            `Click the button below to enter!\n\n` +
+    const embed = new ContainerBuilder()
+        .setAccentColor(0x5865f2)
+        .addTextDisplayComponents( new TextDisplayBuilder().setContent(`## ${prize}`) )
+    
+    if (image) embed.addMediaGalleryComponents(image);
+    
+    embed.addTextDisplayComponents( new TextDisplayBuilder().setContent(
             `**Ends:** <t:${endTimestamp}:R> (<t:${endTimestamp}:f>)\n` +
+            `**Hosted by:** <@${interaction.user.id}>\n` +
             `**Winners:** ${winnerCount}\n` +
             `**Entries:** 0`
-        )
-        .setColor(0x5865f2)
-        .setTimestamp(endTime);
+        ))
     
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
@@ -98,16 +107,18 @@ async function start(interaction: ChatInputCommandInteraction) {
             .setStyle(ButtonStyle.Primary)
     );
 
+    embed.addActionRowComponents(row);
+
     await interaction.reply({
-        embeds: [embed],
-        components: [row]
+        flags: MessageFlags.IsComponentsV2 as const,
+        components: [embed]
     });
     const message = await interaction.fetchReply();
 
     db.prepare(
-        `INSERT INTO giveaways (message_id, channel_id, guild_id, prize, winner_count, end_time)
-        VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(message.id, interaction.channelId, interaction.guildId!, prize, winnerCount, endTime);
+        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, prize_image, winner_count, end_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(message.id, interaction.channelId, interaction.guildId!, interaction.user.id, prize, steamInfo?.header_image || "https://developers.elementor.com/docs/assets/img/elementor-placeholder-image.png", winnerCount, endTime);
 }
 
 async function reroll(interaction: ChatInputCommandInteraction) {
@@ -139,9 +150,11 @@ async function reroll(interaction: ChatInputCommandInteraction) {
     const winnerText = winners.map((id) => `<@${id}>`).join(', ');
     
     if (interaction.channel instanceof TextChannel || interaction.channel instanceof ThreadChannel) {
-      await interaction.channel.send(
-        `Congratulations ${winnerText}! You've won the **${giveaway.prize}**.`
-      );
+        if (giveaway.prize.includes("https://s.team/a/")) { giveaway.prize = giveaway.prize.replace(/\(([^)]+)\)/g, '(<$1>)'); };
+        
+        await interaction.reply(
+            `<@${interaction.user.id}> rerolled the giveaway. Congratulations ${winnerText}! You've won the **${giveaway.prize}**.`
+        );
     }
 }
 

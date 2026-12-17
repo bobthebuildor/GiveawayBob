@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Events, EmbedBuilder, MessageFlags } from 'discord.js';
+import { Client, GatewayIntentBits, Events, EmbedBuilder, MessageFlags, ContainerBuilder, TextDisplayBuilder, ButtonBuilder, ActionRowBuilder, ButtonStyle } from 'discord.js';
 import dotenv from 'dotenv';
 import * as giveawayCommand from './discord/commands/giveaway';
 import { startGiveawayManager } from './giveawayManager';
@@ -31,6 +31,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
             return;
         }
 
+        if (interaction.user.id == giveaway.host) {
+            await interaction.reply({ content: "You silly cow! You can't join your own giveaway!", flags: MessageFlags.Ephemeral });
+            return;
+        }
+
         // STEAM AUTH HEERE
 
         const existing = db
@@ -43,13 +48,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
                 interaction.user.id
             );
             
-            await interaction.reply({ content: 'You left the giveaway.', ephemeral: true });
+            await interaction.reply({ content: 'You left the giveaway.', flags: MessageFlags.Ephemeral });
         } else {
             db.prepare('INSERT INTO entries (message_id, discord_id) VALUES (?, ?)').run(
                 giveaway.message_id,
                 interaction.user.id
             );
-            await interaction.reply({ content: 'You entered the giveaway!', ephemeral: true })
+            await interaction.reply({ content: 'You entered the giveaway!', flags: MessageFlags.Ephemeral })
         }
 
         const totalEntries = (
@@ -59,14 +64,28 @@ client.on(Events.InteractionCreate, async (interaction) => {
         ).count;
 
         const endTimestamp = Math.floor(giveaway.end_time / 1000);
-        const updatedEmbed = EmbedBuilder.from(interaction.message.embeds[0]).setDescription(
-            `Click the button below to enter!\n\n` +
-            `**Ends:** <t:${endTimestamp}:R> (<t:${endTimestamp}:f>)\n` +
-            `**Winnners:** ${giveaway.winner_count}\n` +
-            `**Entries:** ${totalEntries}`
-        );
+        const updatedEmbed = new ContainerBuilder()
+            .setAccentColor(0x5865f2)
+            .addTextDisplayComponents(
+                new TextDisplayBuilder().setContent(`# ${giveaway.prize}`)
+            )
+            .addTextDisplayComponents(
+                new TextDisplayBuilder().setContent(
+                    `**Ends:** <t:${endTimestamp}:R> (<t:${endTimestamp}:f>)\n` +
+                    `**Hosted by:** <@${giveaway.host}>\n` +
+                    `**Winners:** ${giveaway.winner_count}\n` +
+                    `**Entries:** ${totalEntries}`
+                )
+            )
+            .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder()
+                    .setCustomId('join_giveaway')
+                    .setLabel('Enter')
+                    .setEmoji('🎉')
+                    .setStyle(ButtonStyle.Primary)
+            ))
 
-        await interaction.message.edit({ embeds: [updatedEmbed] });
+        await interaction.message.edit({ flags: MessageFlags.IsComponentsV2 as const, components: [updatedEmbed] });
     }
 })
 
