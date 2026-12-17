@@ -1,4 +1,4 @@
-import { Client, TextChannel, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle} from 'discord.js';
+import { Client, TextChannel, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Guild, ThreadAutoArchiveDuration, ThreadChannel} from 'discord.js';
 import { db, GiveawayRow } from './db';
 
 export function startGiveawayManager(client: Client) {
@@ -6,7 +6,7 @@ export function startGiveawayManager(client: Client) {
         const now = Date.now();
         const expired = db
             .prepare('SELECT * FROM giveaways WHERE ended = 0 AND end_time <= ?')
-            .all(now) as GiveawayRow[];
+            .all(now) as unknown as GiveawayRow[];
         
         for (const giveaway of expired) {
             await endGiveaway(client, giveaway.message_id);
@@ -17,7 +17,7 @@ export function startGiveawayManager(client: Client) {
 export function pickWinners(messageId: string, count: number): string[] {
     const rows = db
         .prepare('SELECT discord_id FROM entries WHERE message_id = ?')
-        .all(messageId) as { discord_id: string }[];
+        .all(messageId) as unknown as { discord_id: string }[];
     
     const pool = rows.map((r) => r.discord_id);
     const winners: string[] = [];
@@ -34,21 +34,21 @@ export function pickWinners(messageId: string, count: number): string[] {
 export async function endGiveaway(client: Client, messageId: string): Promise<boolean> {
     const giveaway = db
     .prepare('SELECT * FROM giveaways WHERE message_id = ?')
-    .get(messageId) as GiveawayRow | undefined;
+    .get(messageId) as unknown as GiveawayRow | undefined;
 
     if (!giveaway || giveaway.ended === 1) return false;
 
     db.prepare('UPDATE giveaways SET ended = 1 WHERE message_id = ?').run(messageId);
 
     const channel = await client.channels.fetch(giveaway.channel_id).catch(() => null);
-    if (!channel || !(channel instanceof TextChannel)) return true;
+    if (!channel || !(channel instanceof TextChannel || channel instanceof ThreadChannel)) return true;
 
     const message = await channel.messages.fetch(giveaway.message_id).catch(() => null);
     if (!message) return true;
 
     const winners = pickWinners(giveaway.message_id, giveaway.winner_count);
     const totalEntries = (
-        db.prepare('SELECT COUNT(*) as count FROM entries WHERE message_id = ?').get(messageId) as { count: number; }
+        db.prepare('SELECT COUNT(*) as count FROM entries WHERE message_id = ?').get(messageId) as unknown as { count: number }
     ).count;
 
     const winnerText = winners.length > 0 ? winners.map((id) => `<@${id}>`).join(', ') : 'No valid entries.';
@@ -71,7 +71,8 @@ export async function endGiveaway(client: Client, messageId: string): Promise<bo
     await message.edit({ embeds: [endedEmbed], components: [disabledRow] });
 
     if (winners.length > 0) {
-        await channel.send(`Congratulations ${winnerText}! You won **${giveaway.prize}**!`);
+        if (giveaway.prize.includes("https://s.team/a/")) { await channel.send(`Congratulations ${winnerText}! You won **<${giveaway.prize}>**!`); }
+        else { await channel.send(`Congratulations ${winnerText}! You won **${giveaway.prize}**!`); }
     } else {
         await channel.send(`The giveaway for **${giveaway.prize}** ended with no entries.`);
     }

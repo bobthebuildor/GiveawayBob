@@ -3,6 +3,13 @@ import ms from 'ms';
 import { db, GiveawayRow } from '../../db';
 import { endGiveaway, pickWinners } from '../../giveawayManager';
 
+const STEAM_HOSTS = new Set([
+  'store.steampowered.com',
+  'steampowered.com',
+  'steamcommunity.com',
+  's.team', 
+]);
+
 export const data = new SlashCommandBuilder()
     .setName('giveaway')
     .setDescription('Manage giveaways')
@@ -41,6 +48,11 @@ export const data = new SlashCommandBuilder()
             )
     );
 
+export interface SteamReply {
+    name: string,
+    header_image: string
+}
+
 export async function execute(interaction: ChatInputCommandInteraction) {
     const subcommand = interaction.options.getSubcommand();
 
@@ -52,7 +64,11 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 async function start(interaction: ChatInputCommandInteraction) {
     const durationStr = interaction.options.getString('duration', true);
     const winnerCount = interaction.options.getInteger('winners', true);
-    const prize = interaction.options.getString('prize', true);
+    const rawPrize = interaction.options.getString('prize', true);
+
+    const appId = getSteamAppId(rawPrize);
+    const steamInfo = appId ? await getSteamName(appId) : null;
+    const prize = `[${steamInfo?.name}](https://s.team/a/${appId})`;
 
     const durationMs = ms(durationStr as ms.StringValue);
     if (!durationMs || durationMs < 5000) {
@@ -137,4 +153,37 @@ async function end(interaction: ChatInputCommandInteraction) {
         content: ended ? 'Giveaway ended.' : 'Could not find an active giveaway with that message ID.',
         flags: [ MessageFlags.Ephemeral ]
     });
+}
+
+export function getSteamAppId(input: string): string | null {
+  try {
+    const url = new URL(input.trim());
+    const host = url.hostname.toLowerCase();
+
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !STEAM_HOSTS.has(host)) {
+      return null;
+    }
+
+    const match = url.pathname.match(/\/(?:app|a)\/(\d+)/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getSteamName(appId: string): Promise<SteamReply | null> {
+    try {
+        const res = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appId}`)
+        if (!res.ok) return null;
+
+        const json = (await res.json()) as Record<
+            string,
+            { success: boolean; data?: { name?: string, header_image: string } }
+        >;
+
+        const entry = json[appId];
+        return entry?.success && entry.data?.name && entry.data?.header_image ? {name: entry.data.name, header_image: entry.data.header_image} : null;
+    } catch {
+        return null;
+    }
 }

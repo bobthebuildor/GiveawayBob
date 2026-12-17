@@ -1,6 +1,6 @@
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 
-export const db = new Database('bot.db');
+export const db = new DatabaseSync('bot.db');
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS linked_accounts (
@@ -12,6 +12,7 @@ db.exec(`
     CREATE TABLE IF NOT EXISTS giveaways (
         message_id TEXT PRIMARY KEY,
         channel_id TEXT NOT NULL,
+        guild_id TEXT NOT NULL,
         prize TEXT NOT NULL,
         winner_count INTEGER NOT NULL,
         end_time INTEGER NOT NULL,
