@@ -1,5 +1,6 @@
 import { Client, TextChannel, ActionRowBuilder, ButtonBuilder, ButtonStyle, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryItemBuilder} from 'discord.js';
 import { db, GiveawayRow } from './db';
+import { sendKey } from '.';
 
 export function startGiveawayManager(client: Client) {
     setInterval(async () => {
@@ -91,6 +92,7 @@ export async function endGiveaway(client: Client, messageId: string): Promise<bo
     if (winners.length > 0) {
         if (giveaway.prize.includes("https://s.team/a/")) { giveaway.prize = giveaway.prize.replace(/\(([^)]+)\)/g, '(<$1>)'); }
         await message.reply(`Congratulations ${winnerText}! You won **${giveaway.prize}**!`);
+        sendKey(giveaway, winners);
     } else {
         if (giveaway.prize.includes("https://s.team/a/")) { giveaway.prize = giveaway.prize.replace(/\(([^)]+)\)/g, '(<$1>)'); }
         await message.reply(`The giveaway for **${giveaway.prize}** ended with no entries.`);

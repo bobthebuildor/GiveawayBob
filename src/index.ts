@@ -11,6 +11,34 @@ const client = new Client({
     intents: [GatewayIntentBits.Guilds]
 });
 
+export async function sendKey(giveaway: GiveawayRow, winners: string[]) {
+    if (!giveaway.key) { return; }
+
+    const keys = giveaway.key.split(',').map((k) => k.trim()).filter(Boolean);
+
+    for (const [index, winnerId] of winners.entries()) {
+        const key = keys[index];
+        if (!key) {
+            console.warn(`No key available for winner ${winnerId} (index ${index})`)
+        }
+
+        try {
+            const user = await client.users.fetch(winnerId);
+            
+            const messageContent =
+                `Congratulations! You have won ${giveaway.prize} from a giveaway in ${process.env.MAIN_GUILD_NAME}.\n` +
+                `Please redeem your key as soon as possible and send proof of redemption in this DM.\n\n` +
+                `Key for ${giveaway.prize}: ||\`${key}\`||\n\n` +
+                `> How do I send you proof of redemption?\n` +
+                `Simple! Just visit [this link](<https://store.steampowered.com/account/licenses/>) and take a screenshot. You may blur out personal information, but the game name **must** be visible.` 
+
+            await user.send(messageContent);
+        } catch (error) {
+            console.error(`Failed to send key to ${winnerId}`, error)
+        }
+    }
+}
+
 client.once(Events.ClientReady, (readyClient) => {
     console.log(`Logged in as ${readyClient.user.tag}`);
     startGiveawayManager(client);

@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 
 export const db = new DatabaseSync('bot.db');
@@ -18,6 +19,7 @@ db.exec(`
         steam_id TEXT,
         prize_image TEXT,
         requires_steam INTEGER DEFAULT 1,
+        key TEXT,
         winner_count INTEGER NOT NULL,
         end_time INTEGER NOT NULL,
         ended INTEGER DEFAULT 0
@@ -30,6 +32,17 @@ db.exec(`
     );
 `);
 
+function ensureColumn(table: string, column: string, definition: string) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    const exists = columns.some((col) => col.name === column);
+
+    if (!exists) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+    }
+}
+
+ensureColumn('giveaways', 'key', 'TEXT');
+
 export interface GiveawayRow {
   message_id: string;
   channel_id: string;
@@ -39,6 +52,7 @@ export interface GiveawayRow {
   steam_id?: string;
   prize_image?: string;
   requires_steam: number;
+  key?: string;
   winner_count: number;
   end_time: number;
   ended: number;

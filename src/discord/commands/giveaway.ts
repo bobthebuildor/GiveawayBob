@@ -2,7 +2,8 @@ import { SlashCommandBuilder, ChatInputCommandInteraction, ActionRowBuilder, But
 import ms from 'ms';
 import { db, GiveawayRow } from '../../db';
 import { endGiveaway, pickWinners } from '../../giveawayManager';
-import { getSteamName, SteamReply } from '../../steamUtils';
+import { getSteamName } from '../../steamUtils';
+import { sendKey } from '../..';
 
 const STEAM_HOSTS = new Set([
   'store.steampowered.com',
@@ -29,6 +30,9 @@ export const data = new SlashCommandBuilder()
             )
             .addBooleanOption((opt) =>
                 opt.setName('is_game').setDescription('Is this giveaway for a game?').setRequired(true)
+            )
+            .addStringOption((opt) =>
+                opt.setName('key').setDescription('Steam key(s) that automatically get(s) sent to the winner(s); For multiple, separate with a comma').setRequired(false)
             )
     )
     .addSubcommand((sub) =>
@@ -64,6 +68,17 @@ async function start(interaction: ChatInputCommandInteraction) {
     const winnerCount = interaction.options.getInteger('winners', true);
     const requiresSteam = interaction.options.getBoolean('is_game', true);
     const rawPrize = interaction.options.getString('prize', true);
+    let steamKeyInput = interaction.options.getString('key', false);
+    let steamKey;
+
+    if (steamKeyInput && steamKeyInput.includes(",")) {
+        steamKey = steamKeyInput
+            .split(',')
+            .map((item) => item.trim()) // Removes extra spaces around each item
+            .filter((item) => item.length > 0); // Removes empty entries
+    } else {
+        steamKey = steamKeyInput
+    }
 
     const appId = getSteamAppId(rawPrize);
     const steamInfo = appId ? await getSteamName(appId) : null;
@@ -118,8 +133,8 @@ async function start(interaction: ChatInputCommandInteraction) {
     const message = await interaction.fetchReply();
 
     db.prepare(
-        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, steam_id, prize_image, requires_steam, winner_count, end_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, steam_id, prize_image, requires_steam, key, winner_count, end_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
         message.id, 
         interaction.channelId, 
@@ -128,7 +143,8 @@ async function start(interaction: ChatInputCommandInteraction) {
         prize, 
         appId, 
         steamInfo?.header_image || null,
-        requiresSteam? 1 : 0,   
+        requiresSteam? 1 : 0,
+        steamKey?.toString() || null,
         winnerCount, 
         endTime);
 }
@@ -175,6 +191,8 @@ async function reroll(interaction: ChatInputCommandInteraction) {
         await interaction.reply(
             `<@${interaction.user.id}> rerolled the giveaway. Congratulations ${winnerText}! You've won the **${giveaway.prize}**.`
         );
+
+        sendKey(giveaway, winners);
     }
 }
 
