@@ -264,8 +264,8 @@ client.on('messageCreate', async (message) => {
                 await moderatorChannel.send({
                     content: `Proof received from <@${message.author.id}> (${message.author.tag}) for [this giveaway](${giveawayLink}), but the game was not found on their account.\n` +
                     `They've been temporarily restricted from joining giveaways for 48h. \n` +
-                    `You may lift their restriction using \`/restriction remove ${message.author.id}\`, or permanently blacklist them using \`/restriction create ${message.author.id}\`.\n` +
-                    `Proof the user attached:` +
+                    `You may lift their restriction using \`/restriction remove <@${message.author.id}>\`, or permanently blacklist them using \`/restriction create <@${message.author.id}>\`.\n` +
+                    `Proof the user attached:\n` +
                     `${imageUrls.join('\n')}`
                 })
             }
