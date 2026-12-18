@@ -57,7 +57,7 @@ export async function getSteamAge(steamId: string): Promise<Number> {
         steamids: steamId
     });
 
-    const res = await fetch(`https://api.steampowered.com/IPlayerService/GetPlayerSummaries/v0002/?${params}`);
+    const res = await fetch(`https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?${params}`);
 
     if (!res.ok) {
         throw new Error(`HTTP error: ${res.status}`);
