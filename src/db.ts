@@ -7,7 +7,9 @@ db.exec(`
     CREATE TABLE IF NOT EXISTS linked_accounts (
         discord_id TEXT PRIMARY KEY,
         steam_id TEXT UNIQUE NOT NULL,
-        linked_at INTEGER NOT NULL
+        linked_at INTEGER NOT NULL,
+        is_restricted: INTEGER DEFAULT 0,
+        restriction_expires: INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS giveaways (
@@ -65,6 +67,8 @@ export interface User {
     discord_id: string;
     steam_id: string;
     linked_at: number;
+    is_restricted: number;
+    restriction_expires: number;
 }
 
 export interface Winner {

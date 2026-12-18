@@ -50,3 +50,20 @@ export async function getSteamName(appId: string): Promise<SteamReply | null> {
         return null;
     }
 }
+
+export async function getSteamAge(steamId: string): Promise<Number> {
+    const params = new URLSearchParams({
+        key: process.env.STEAM_API_KEY!,
+        steamids: steamId
+    });
+
+    const res = await fetch(`https://api.steampowered.com/IPlayerService/GetPlayerSummaries/v0002/?${params}`);
+
+    if (!res.ok) {
+        throw new Error(`HTTP error: ${res.status}`);
+    }
+
+    const data = await res.json();
+
+    return data.response.players[0].timecreated;
+}

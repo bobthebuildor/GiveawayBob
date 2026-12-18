@@ -4,7 +4,7 @@ import * as giveawayCommand from './discord/commands/giveaway';
 import * as linkSteamCommand from './discord/commands/linkSteam';
 import { startGiveawayManager } from './giveawayManager';
 import { db, GiveawayRow, User, Winner } from './db';
-import { ownsGame } from './steamUtils';
+import { getSteamAge, ownsGame } from './steamUtils';
 import { startAuthServer } from './web/steamAuth';
 
 const GIVEAWAY_LINK_REGEX = /https:\/\/discord\.com\/channels\/\d+\/\d+\/\d+/;
@@ -93,6 +93,12 @@ client.on(Events.InteractionCreate, async (interaction) => {
                     return;
                 }
 
+                const timeCreated = await getSteamAge(user.steam_id);
+                if (timeCreated && Number(timeCreated) < (Date.now() / 1000) - Number(process.env.MINIMUM_STEAM_AGE)) {
+                    await interaction.editReply({ content: `You may not join the giveaway, as your Steam account was created less than ${Number(process.env.MINIMUM_STEAM_AGE) / 86400} days ago.`});
+                    return;
+                }
+
                 const response = await ownsGame(user.steam_id, giveaway.steam_id)
 
                 if (response.gamesArePrivate === true) {
@@ -102,6 +108,22 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
                 if (response.gamesArePrivate === false && response.ownsGame === true) {
                     await interaction.editReply({ content: `You already own this game, so you may not join.`});
+                    return;
+                }
+            }
+
+            if (process.env.MINIMUM_ACCOUNT_AGE) {
+                if (interaction.user.createdTimestamp < (Date.now() / 1000) - Number(process.env.MINIMUM_ACCOUNT_AGE)) {
+                    await interaction.editReply({ content: `You may not join the giveaway, as your account was created less than ${Number(process.env.MINIMUM_ACCOUNT_AGE) / 86400} days ago.`});
+                    return;
+                }
+            }
+
+            if (process.env.MINIMUM_TIME_IN_SERVER && interaction.guild) {
+                const member = await interaction.guild.members.fetch(interaction.user.id);
+                const joinedTimestamp = member.joinedTimestamp;
+                if (joinedTimestamp !== null && joinedTimestamp < Date.now() - Number(process.env.MINIMUM_TIME_IN_SERVER)) {
+                    await interaction.editReply({ content: `You may not join the giveaway, as you have been in this server for less than ${Number(process.env.MINIMUM_TIME_IN_SERVER) / 86400} days.`});
                     return;
                 }
             }
@@ -194,6 +216,49 @@ client.on('messageCreate', async (message) => {
 
         if (!giveawayLink) {
             await message.reply('Could not find a giveaway link in the message you replied to.');
+            return;
+        }
+
+        const messageIdMatch = giveawayLink.match('https?:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(?:\d+|@me)\/\d+\/(\d+)');
+        const giveawayMessageId = messageIdMatch ? messageIdMatch[1] : null;
+
+        const user = db
+            .prepare('SELECT * FROM linked_accounts WHERE discord_id = ?')
+            .get(message.author.id) as User | undefined;
+        
+        const giveaway = db
+                .prepare('SELECT * FROM giveaways WHERE message_id = ?')
+                .get(giveawayMessageId) as GiveawayRow | undefined;
+
+        const userOwnsGame = user?.steam_id && giveaway?.steam_id
+            ? await ownsGame(user.steam_id, giveaway.steam_id)
+            : false;
+
+        if (!userOwnsGame) {
+            await message.reply("You have not redeemed the key on your linked account. You've been temporarily restricted from joining giveaways.");
+
+            if (user) {
+                db.prepare(`UPDATE linked_accounts SET is_restricted = ?, restriction_expires = ? WHERE discord_id = ?`).run(
+                    1,
+                    (Date.now() / 1000) + 48 * 60 * 60,
+                    user.discord_id
+                );
+            }
+
+            const moderatorChannelId = process.env.MODERATOR_CHANNEL_ID;
+            if (!moderatorChannelId) { return; }
+            const moderatorChannel = await client.channels.fetch(`${process.env.MODERATOR_CHANNEL_ID}`);
+            const imageUrls = message.attachments.map((a) => a.url);
+
+            if (moderatorChannel?.isSendable()) {
+                await moderatorChannel.send({
+                    content: `Proof received from <@${message.author.id}> (${message.author.tag}) for [this giveaway](${giveawayLink}), but the game was not found on their account.\n` +
+                    `They've been temporarily restricted from joining giveaways for 48h. \n` +
+                    `You may lift their restriction using \`/unrestrict ${message.author.id}\`, or permanently blacklist them using \`/blacklist ${message.author.id}\`.\n` +
+                    `Proof the user attached:` +
+                    `${imageUrls.join('\n')}`
+                })
+            }
             return;
         }
 
