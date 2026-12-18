@@ -46,6 +46,8 @@ function ensureColumn(table: string, column: string, definition: string) {
 
 ensureColumn('giveaways', 'key', 'TEXT');
 ensureColumn('giveaways', 'winners', 'TEXT');
+ensureColumn('linked_accounts', 'is_restricted', 'INTEGER DEFAULT 0')
+ensureColumn('linked_accounts', 'restricted_exprires', 'INTEGER')
 
 export interface GiveawayRow {
   message_id: string;
