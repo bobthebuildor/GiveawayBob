@@ -2,6 +2,7 @@ import { REST, Routes } from 'discord.js';
 import dotenv from 'dotenv';
 import * as giveawayCommand from './commands/giveaway';
 import * as linkSteamCommand from './commands/linkSteam';
+import * as restrictionCommand from './commands/restriction';
 
 dotenv.config();
 
@@ -13,7 +14,7 @@ if (!token || !appId) {
     process.exit(1);
 }
 
-const commands = [giveawayCommand.data.toJSON(), linkSteamCommand.data.toJSON()];
+const commands = [giveawayCommand.data.toJSON(), linkSteamCommand.data.toJSON(), restrictionCommand.data.toJSON()];
 const rest = new REST({ version: '10' }).setToken(token);
 
 (async () => {

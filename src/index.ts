@@ -78,16 +78,21 @@ client.on(Events.InteractionCreate, async (interaction) => {
                 return;
             }
 
+            const user = db
+                    .prepare('SELECT * FROM linked_accounts WHERE discord_id = ?')
+                    .get(interaction.user.id) as User | undefined;
+
             if (interaction.user.id == giveaway.host) {
                 await interaction.editReply({ content: "You silly cow! You can't join your own giveaway!"});
                 return;
             }
 
+            if (user?.is_restricted) {
+                await interaction.editReply({ content: `You've been restricted from joining giveaways until <t:${user.restriction_expires}:F> (<t:${user.restriction_expires}:R>).`});
+                return;
+            }
+
             if (giveaway.requires_steam && giveaway.steam_id) {
-                const user = db
-                    .prepare('SELECT * FROM linked_accounts WHERE discord_id = ?')
-                    .get(interaction.user.id) as User | undefined;
-                
                 if (user === undefined) {
                     await interaction.editReply({ content: `Please link your Steam account ysing the \`/linksteam\` command.`});
                     return;
@@ -240,7 +245,7 @@ client.on('messageCreate', async (message) => {
             if (user) {
                 db.prepare(`UPDATE linked_accounts SET is_restricted = ?, restriction_expires = ? WHERE discord_id = ?`).run(
                     1,
-                    (Date.now() / 1000) + 48 * 60 * 60,
+                    Date.now() + 48 * 60 * 60,
                     user.discord_id
                 );
             }
@@ -254,7 +259,7 @@ client.on('messageCreate', async (message) => {
                 await moderatorChannel.send({
                     content: `Proof received from <@${message.author.id}> (${message.author.tag}) for [this giveaway](${giveawayLink}), but the game was not found on their account.\n` +
                     `They've been temporarily restricted from joining giveaways for 48h. \n` +
-                    `You may lift their restriction using \`/unrestrict ${message.author.id}\`, or permanently blacklist them using \`/blacklist ${message.author.id}\`.\n` +
+                    `You may lift their restriction using \`/restriction remove ${message.author.id}\`, or permanently blacklist them using \`/restriction create ${message.author.id}\`.\n` +
                     `Proof the user attached:` +
                     `${imageUrls.join('\n')}`
                 })
