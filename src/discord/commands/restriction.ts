@@ -1,10 +1,11 @@
-import { SlashCommandBuilder, ChatInputCommandInteraction } from 'discord.js';
+import { SlashCommandBuilder, ChatInputCommandInteraction, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { db } from '../../db';
 import ms from 'ms';
 
 export const data = new SlashCommandBuilder()
     .setName('restriction')
     .setDescription('Manage user restrictions')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addSubcommand((sub) =>
         sub
             .setName('remove')
@@ -34,34 +35,45 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 
 async function create(interaction: ChatInputCommandInteraction) {
     const user = interaction.options.getUser('user', true);
+
+    if (user.bot) {
+        await interaction.reply({ content: `Bots cannot be restricted.`, flags: MessageFlags.Ephemeral });
+        return;
+    }
+
     const duration = interaction.options.getString('time', false);
 
-    let durationMs = ms(duration as ms.StringValue);
-
-    if (!durationMs) {
-        durationMs = 315576000000
-    }
+    const durationMs = duration ? ms(duration as ms.StringValue) : undefined;
+    const finalDurationMs = (typeof durationMs === 'number' && durationMs > 0)
+        ? durationMs
+        : 315576000000; // 10 years
 
     db.prepare(`UPDATE linked_accounts SET is_restricted = ?, restriction_expires = ? WHERE discord_id = ?`).run(
         1,
-        durationMs,
+        finalDurationMs,
         user.id
     );
 
     await interaction.reply(
-        `Successfully restricted <@${user.id}> until <t:${(durationMs + Date.now()) / 1000}:F>.`
+        { content: `Successfully restricted <@${user.id}> until <t:${Math.floor((Date.now() + finalDurationMs) / 1000)}:F>.`, flags: MessageFlags.Ephemeral }
     );
 }
 
 async function remove(interaction: ChatInputCommandInteraction) {
     const user = interaction.options.getUser('user', true);
 
-    db.prepare(`UPDATE linked_accounts SET is_restricted = ? WHERE discord_id = ?`).run(
+    if (user.bot) {
+        await interaction.reply({ content: `Bots cannot be restricted.`, flags: MessageFlags.Ephemeral });
+        return;
+    }
+
+    db.prepare(`UPDATE linked_accounts SET is_restricted = ?, restriction_expires = ? WHERE discord_id = ?`).run(
         0,
+        null,
         user.id
     );
 
     await interaction.reply(
-        `Successfully unrestricted <@${user.id}>.`
+        { content: `Successfully unrestricted <@${user.id}>.`, flags: MessageFlags.Ephemeral }
     );
 }

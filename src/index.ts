@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { Client, GatewayIntentBits, Events, MessageFlags, ContainerBuilder, TextDisplayBuilder, ButtonBuilder, ActionRowBuilder, ButtonStyle, MediaGalleryItemBuilder, Partials, ChannelType } from 'discord.js';
 import * as giveawayCommand from './discord/commands/giveaway';
 import * as linkSteamCommand from './discord/commands/linkSteam';
+import * as restrictionCommand from './discord/commands/restriction';
 import { startGiveawayManager } from './giveawayManager';
 import { db, GiveawayRow, User, Winner } from './db';
 import { getSteamAge, ownsGame } from './steamUtils';
@@ -60,6 +61,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
         if (interaction.commandName === 'linksteam') {
             await linkSteamCommand.execute(interaction);
+            return;
+        }
+        if (interaction.commandName === 'restriction') {
+            await restrictionCommand.execute(interaction);
             return;
         }
     }

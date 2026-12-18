@@ -1,4 +1,3 @@
-import { execSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 
 export const db = new DatabaseSync('bot.db');
@@ -44,10 +43,18 @@ function ensureColumn(table: string, column: string, definition: string) {
     }
 }
 
+function dropColumnIfExists(table: string, column: string) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (columns.some((col) => col.name === column)) {
+        db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    }
+}
+
 ensureColumn('giveaways', 'key', 'TEXT');
 ensureColumn('giveaways', 'winners', 'TEXT');
 ensureColumn('linked_accounts', 'is_restricted', 'INTEGER DEFAULT 0')
-ensureColumn('linked_accounts', 'restricted_exprires', 'INTEGER')
+ensureColumn('linked_accounts', 'restriction_expires', 'INTEGER')
+dropColumnIfExists('linked_accounts', 'restricted_expires');
 
 export interface GiveawayRow {
   message_id: string;
@@ -70,7 +77,7 @@ export interface User {
     steam_id: string;
     linked_at: number;
     is_restricted: number;
-    restriction_expires: number;
+    restriction_expires: number | null;
 }
 
 export interface Winner {
