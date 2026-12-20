@@ -168,7 +168,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
             if (giveaway.requires_steam && giveaway.steam_id) {
                 if (user === undefined) {
-                    await interaction.editReply({ content: `Please link your Steam account ysing the \`/linksteam\` command.`});
+                    await interaction.editReply({ content: `Please link your Steam account using the \`/linksteam\` command.`});
                     return;
                 }
 
@@ -194,8 +194,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
             }
 
             if (process.env.MINIMUM_ACCOUNT_AGE) {
-                if (interaction.user.createdTimestamp < (Date.now() / 1000) - Number(process.env.MINIMUM_ACCOUNT_AGE)) {
-                    await interaction.editReply({ content: `You may not join the giveaway, as your account was created less than ${Number(process.env.MINIMUM_ACCOUNT_AGE) / 86400} days ago.`});
+                const minAccountAgeSeconds = Number(process.env.MINIMUM_ACCOUNT_AGE);
+                if (interaction.user.createdTimestamp > Date.now() - (minAccountAgeSeconds * 1000)) {
+                    await interaction.editReply({
+                        content: `You may not join the giveaway, as your account was created less than ${minAccountAgeSeconds / 86400} days ago.`
+                    });
                     return;
                 }
             }
@@ -203,8 +206,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
             if (process.env.MINIMUM_TIME_IN_SERVER && interaction.guild) {
                 const member = await interaction.guild.members.fetch(interaction.user.id);
                 const joinedTimestamp = member.joinedTimestamp;
-                if (joinedTimestamp !== null && joinedTimestamp < Date.now() - Number(process.env.MINIMUM_TIME_IN_SERVER)) {
-                    await interaction.editReply({ content: `You may not join the giveaway, as you have been in this server for less than ${Number(process.env.MINIMUM_TIME_IN_SERVER) / 86400} days.`});
+                const minTimeSeconds = Number(process.env.MINIMUM_TIME_IN_SERVER);
+                const minTimeMs = minTimeSeconds * 1000;
+
+                if (joinedTimestamp !== null && joinedTimestamp > Date.now() - minTimeMs) {
+                    await interaction.editReply({
+                        content: `You may not join the giveaway, as you have been in this server for less than ${minTimeSeconds / 86400} days.`
+                    });
                     return;
                 }
             }
