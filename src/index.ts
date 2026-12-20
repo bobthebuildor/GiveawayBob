@@ -5,8 +5,9 @@ import * as linkSteamCommand from './discord/commands/linkSteam';
 import * as restrictionCommand from './discord/commands/restriction';
 import { startGiveawayManager } from './giveawayManager';
 import { db, GiveawayRow, User, Winner } from './db';
-import { getSteamAge, ownsGame } from './steamUtils';
+import { getSteamAge, ownsGame, SteamUserResponse } from './steamUtils';
 import { startAuthServer } from './web/steamAuth';
+import { setTimeout } from 'timers/promises';
 
 const GIVEAWAY_LINK_REGEX = /https:\/\/discord\.com\/channels\/\d+\/\d+\/\d+/;
 
@@ -19,7 +20,7 @@ const client = new Client({
 });
 
 export async function sendKey(giveaway: GiveawayRow, winners: Winner[]) {
-    if (!giveaway.key) { return; }
+    if (!giveaway.key) { await sendPrize(giveaway, winners); return; }
 
     const keys = giveaway.key.split(',').map((k) => k.trim()).filter(Boolean);
 
@@ -39,6 +40,28 @@ export async function sendKey(giveaway: GiveawayRow, winners: Winner[]) {
                 `Key for ${giveaway.prize}: ||\`${key}\`||\n\n` +
                 `> How do I send you proof of redemption?\n` +
                 `Simple! Just visit [this link](<https://store.steampowered.com/account/licenses/>), take a screenshot and reply to this message with it. You may blur out personal information, but the game name **must** be visible.\n\n`
+
+            await user.send(messageContent);
+        } catch (error) {
+            console.error(`Failed to send key to ${winner.discord_id}`, error)
+        }
+    }
+}
+
+export async function sendPrize(giveaway: GiveawayRow, winners: Winner[]) {
+    for (const [index, winner] of winners.entries()) {
+        try {
+            const user = await client.users.fetch(winner.discord_id);
+
+            const redemptionText = giveaway.requires_steam ?
+                'As this is a game, you must reply to this message with a screenshot proving you redeemed the game as soon as you receive the key.' +
+                `> How do I send you proof of redemption?\n` +
+                `Simple! Just visit [this link](<https://store.steampowered.com/account/licenses/>), take a screenshot and reply to this message with it. You may blur out personal information, but the game name **must** be visible.\n\n` : '';
+            
+            const messageContent =
+                `Congratulations! You have won ${giveaway.prize} from a [giveaway](https://discord.com/channels/${giveaway.guild_id}/${giveaway.channel_id}/${giveaway.message_id}) in ${process.env.MAIN_GUILD_NAME}.\n` +
+                `The giveaway host will reach out to you shortly.\n` +
+                `${redemptionText}\n`
 
             await user.send(messageContent);
         } catch (error) {
@@ -240,11 +263,48 @@ client.on('messageCreate', async (message) => {
                 .prepare('SELECT * FROM giveaways WHERE message_id = ?')
                 .get(giveawayMessageId) as GiveawayRow | undefined;
 
-        const userOwnsGame = user?.steam_id && giveaway?.steam_id
-            ? await ownsGame(user.steam_id, giveaway.steam_id)
-            : false;
+        if (!user) {
+            await message.reply('Could not find your linked account.');
+            return;
+        }
+
+        if (!giveaway?.steam_id) {
+            await message.reply('Could not find the Steam game.');
+            return;
+        }
+
+        const maxRetries = Number(process.env.MAX_RETRY_ATTEMPTS);
+        const retryDelayMs = Number(process.env.RETRY_DELAY) * 1000;
+
+        let userOwnsGame: SteamUserResponse | null = null;
+
+        for (let i = 0; i < maxRetries; i++) {
+            try {
+                userOwnsGame = await ownsGame(user.steam_id, giveaway.steam_id);
+
+                if (userOwnsGame.ownsGame || userOwnsGame.gamesArePrivate) {
+                    break;
+                }
+            } catch (err) {
+                console.error(`Steam API attempt ${i + 1} failed:`, err);
+            }
+
+            if (i < maxRetries - 1) {
+                await setTimeout(retryDelayMs);
+            }
+        }
 
         if (!userOwnsGame) {
+            await message.reply('Steam is not responding right now. Please try sending your proof again in a few minutes.');
+            return;
+        }
+
+        if (userOwnsGame.gamesArePrivate) {
+            await message.reply(`Please set your Steam profile and game details to "Public", then try sending the proof again.\nMore information here: https://help.steampowered.com/en/faqs/view/588C-C67D-0251-C276`);
+            return;
+        }
+
+        if (!userOwnsGame.ownsGame) {
             await message.reply("You have not redeemed the key on your linked account. You've been temporarily restricted from joining giveaways.");
 
             if (user) {

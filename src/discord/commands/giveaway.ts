@@ -140,7 +140,7 @@ async function start(interaction: ChatInputCommandInteraction) {
         interaction.channelId, 
         interaction.guildId!, 
         interaction.user.id, 
-        prize, 
+        prize,
         appId, 
         steamInfo?.header_image || null,
         requiresSteam? 1 : 0,
