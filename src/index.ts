@@ -3,10 +3,11 @@ import { Client, GatewayIntentBits, Events, MessageFlags, ContainerBuilder, Text
 import * as giveawayCommand from './discord/commands/giveaway';
 import * as linkSteamCommand from './discord/commands/linkSteam';
 import * as restrictionCommand from './discord/commands/restriction';
+import * as linkSteamChannelCommand from './discord/commands/linkSteamChannel';
 import { startGiveawayManager } from './giveawayManager';
 import { db, GiveawayRow, User, Winner } from './db';
 import { getSteamAge, ownsGame, SteamUserResponse } from './steamUtils';
-import { startAuthServer } from './web/steamAuth';
+import { createSteamAuthUrl, startAuthServer } from './web/steamAuth';
 import { setTimeout } from 'timers/promises';
 
 const GIVEAWAY_LINK_REGEX = /https:\/\/discord\.com\/channels\/\d+\/\d+\/\d+/;
@@ -70,6 +71,43 @@ export async function sendPrize(giveaway: GiveawayRow, winners: Winner[]) {
     }
 }
 
+export async function grantRole(userId: string, guildId: string, roleId: string) {
+    try {
+        const guild = await client.guilds.fetch(guildId);
+        const member = await guild.members.fetch(userId);
+        await member.roles.add(roleId);
+    } catch (error) {
+        console.error('Failed to update roles:', error);
+    }
+}
+
+export async function removeRole(userId: string, guildId: string, roleId: string) {
+    try {
+        const guild = await client.guilds.fetch(guildId);
+        const member = await guild.members.fetch(userId);
+        await member.roles.remove(roleId);
+    } catch (error) {
+        console.error('Failed to update roles:', error);
+    }
+}
+
+export async function hasRole(userId: string, guildId: string, roleId: string): Promise<boolean> {
+    try {
+        const guild = await client.guilds.fetch(guildId);
+        const member = await guild.members.fetch(userId);
+
+        if (await member.roles.cache.has(roleId)) {
+            return true;
+        } else {
+            return false;
+        }
+
+    } catch (error) {
+        console.error('Failed to update roles:', error);
+        return false;
+    }
+}
+
 client.once(Events.ClientReady, (readyClient) => {
     console.log(`Logged in as ${readyClient.user.tag}`);
     startGiveawayManager(client);
@@ -90,13 +128,16 @@ client.on(Events.InteractionCreate, async (interaction) => {
             await restrictionCommand.execute(interaction);
             return;
         }
+        if (interaction.commandName === 'linksteamchannel') {
+            await linkSteamChannelCommand.execute(interaction, client);
+            return;
+        }
     }
 
     if (interaction.isButton() && interaction.customId === 'join_giveaway') {
         try {
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
             
-
             const giveaway = db
                 .prepare('SELECT * FROM giveaways WHERE message_id = ?')
                 .get(interaction.message.id) as GiveawayRow | undefined;
@@ -232,6 +273,24 @@ client.on(Events.InteractionCreate, async (interaction) => {
             }
         }
     }
+
+    if (interaction.isButton() && interaction.customId === 'link_account') {
+        if (!interaction.guild) {
+            await interaction.reply({
+                content: `This action is running outside of a server. Please try again, but in a server.`,
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+
+        const wantsTrading = await hasRole(interaction.user.id, interaction.guild.id, process.env.UNVERIFIED_TRADING_ROLE_ID!)
+        const authUrl = createSteamAuthUrl(interaction.user.id, interaction.guild.id, wantsTrading);
+        
+        await interaction.reply({
+            content: `Link your Steam account using this link: [Link Steam](${authUrl})`,
+            flags: MessageFlags.Ephemeral,
+        });
+    }
 })
 
 client.on('messageCreate', async (message) => {
@@ -252,7 +311,9 @@ client.on('messageCreate', async (message) => {
             return;
         }
 
-        const messageIdMatch = giveawayLink.match('https?:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(?:\d+|@me)\/\d+\/(\d+)');
+        const messageIdMatch = giveawayLink.match(
+            /https?:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/channels\/(?:\d+|@me)\/\d+\/(\d+)/
+        );
         const giveawayMessageId = messageIdMatch ? messageIdMatch[1] : null;
 
         const user = db
@@ -332,18 +393,38 @@ client.on('messageCreate', async (message) => {
             return;
         }
 
-        const proofChannelId = process.env.PROOF_CHANNEL_ID;
-        if (!proofChannelId) { return; }
+        try {
 
-        const proofChannel = await client.channels.fetch(`${process.env.PROOF_CHANNEL_ID}`);
+            const proofChannelId = process.env.PROOF_CHANNEL_ID;
+            if (!proofChannelId) { return; }
 
+            const proofChannel = await client.channels.fetch(`${process.env.PROOF_CHANNEL_ID}`);
 
-        if (proofChannel?.isSendable()) {
-            const imageUrls = message.attachments.map((a) => a.url);
-            await proofChannel.send({
-                content: `Proof received from <@${message.author.id}> (${message.author.tag}) for [this giveaway](${giveawayLink}):\n` +
-                `${imageUrls.join('\n')}`
-            })
+            if (proofChannel?.isSendable()) {
+                const imageUrls = message.attachments.map((a) => a.url);
+                await proofChannel.send({
+                    content: `Proof received from <@${message.author.id}> (${message.author.tag}) for [this giveaway](${giveawayLink}):\n` +
+                    `${imageUrls.join('\n')}`
+                })
+
+                const winners = JSON.parse(giveaway.winners!);
+                const winner = winners.find((w: any) => w.discord_id === message.author.id); // adjust property name
+                if (winner) {
+                    winner.has_submitted_proof = true;
+                }
+
+                db.prepare(`UPDATE giveaways SET winners = ? WHERE message_id = ?`).run(
+                    JSON.stringify(winners),
+                    giveaway.message_id
+                );
+
+                await message.reply(
+                    `Proof successfully registered! Thanks for submitting the proof :D`
+                )
+            }
+
+        } catch (error) {
+            console.error(`Failed to remind ${message.author.id}:`, error)
         }
     }
 })
