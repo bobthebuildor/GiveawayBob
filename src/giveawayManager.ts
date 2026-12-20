@@ -16,7 +16,7 @@ export function startGiveawayManager(client: Client) {
         }
 
         const ended = db
-            .prepare('SELECT * FROM giveaways WHERE ended = 1 AND winners IS NOT NULL')
+            .prepare('SELECT * FROM giveaways WHERE ended = 1 AND winners IS NOT NULL AND requires_steam = 1')
             .all() as unknown as GiveawayRow[];
         
         for (const giveaway of ended) {
