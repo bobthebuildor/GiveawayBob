@@ -2,8 +2,9 @@ import 'dotenv/config';
 import { Client, GatewayIntentBits, Events, MessageFlags, ContainerBuilder, TextDisplayBuilder, ButtonBuilder, ActionRowBuilder, ButtonStyle, MediaGalleryItemBuilder, Partials, ChannelType } from 'discord.js';
 import * as giveawayCommand from './discord/commands/giveaway';
 import * as linkSteamCommand from './discord/commands/linkSteam';
-import * as restrictionCommand from './discord/commands/restriction';
 import * as linkSteamChannelCommand from './discord/commands/linkSteamChannel';
+import * as restrictionCommand from './discord/commands/restriction';
+import * as wipeDatabaseCommand from './discord/commands/wipeDatabase';
 import { startGiveawayManager } from './giveawayManager';
 import { db, GiveawayRow, User, Winner } from './db';
 import { getSteamAge, ownsGame, SteamUserResponse } from './steamUtils';
@@ -130,6 +131,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
         if (interaction.commandName === 'linksteamchannel') {
             await linkSteamChannelCommand.execute(interaction, client);
+            return;
+        }
+        if (interaction.commandName === 'wipedatabase') {
+            await wipeDatabaseCommand.execute(interaction);
             return;
         }
     }
@@ -290,6 +295,27 @@ client.on(Events.InteractionCreate, async (interaction) => {
             content: `Link your Steam account using this link: [Link Steam](${authUrl})`,
             flags: MessageFlags.Ephemeral,
         });
+    }
+
+    if (interaction.isButton() && interaction.customId === 'wipe_database') {
+        if (interaction.user.id === process.env.ADMIN_USER_ID) {
+            db.exec(`
+                DELETE FROM entries;
+                DELETE FROM giveaways;
+            `);
+
+            await interaction.reply({
+                content: `Database wiped.`,
+                flags: MessageFlags.Ephemeral
+            });
+            return;
+        } else {
+            await interaction.reply({
+                content: `You are not authorized to run this command.`,
+                flags: MessageFlags.Ephemeral
+            });
+            return;
+        }
     }
 })
 
