@@ -173,7 +173,9 @@ client.on(Events.InteractionCreate, async (interaction) => {
                 }
 
                 const timeCreated = await getSteamAge(user.steam_id);
-                if (timeCreated && Number(timeCreated) < (Date.now() / 1000) - Number(process.env.MINIMUM_STEAM_AGE)) {
+                const minAgeSeconds = Number(process.env.MINIMUM_STEAM_AGE);
+                const cutoffTimestamp = (Date.now() / 1000) - minAgeSeconds;
+                if (timeCreated && Number(timeCreated) > cutoffTimestamp) {
                     await interaction.editReply({ content: `You may not join the giveaway, as your Steam account was created less than ${Number(process.env.MINIMUM_STEAM_AGE) / 86400} days ago.`});
                     return;
                 }
