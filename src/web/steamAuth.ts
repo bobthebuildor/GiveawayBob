@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import crypto from 'node:crypto';
 import { db } from '../db';
-import { grantRole, removeRole } from '..';
+import { grantRole, removeRole, sendMessage } from '..';
 
 const app = express();
 const BASE_URL = process.env.BASE_URL!;
@@ -80,10 +80,12 @@ app.get('/auth/steam/callback', async (req, res) => {
 
         grantRole(session.discordId, guildId, String(process.env.VERIFIED_ROLE_ID));
         removeRole(session.discordId, guildId, String(process.env.UNVERIFIED_ROLE_ID));
-        if (trading) {
+        if (trading === "1") {
             grantRole(session.discordId, guildId, String(process.env.VERIFIED_TRADING_ROLE_ID));
             removeRole(session.discordId, guildId, String(process.env.UNVERIFIED_TRADING_ROLE_ID));
         }
+
+        sendMessage(session.discordId, `Your Steam account has successfully been linked!`);
 
         res.send('Steam account linked! You can now close this tab.');
     } catch {

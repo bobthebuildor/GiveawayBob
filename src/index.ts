@@ -10,6 +10,7 @@ import { db, GiveawayRow, User, Winner } from './db';
 import { getSteamAge, ownsGame, SteamUserResponse } from './steamUtils';
 import { createSteamAuthUrl, startAuthServer } from './web/steamAuth';
 import { setTimeout } from 'timers/promises';
+import { modalSubmission } from './discord/commands/giveaway';
 
 const GIVEAWAY_LINK_REGEX = /https:\/\/discord\.com\/channels\/\d+\/\d+\/\d+/;
 
@@ -24,6 +25,8 @@ const client = new Client({
 export async function sendKey(giveaway: GiveawayRow, winners: Winner[]) {
     if (!giveaway.key) { await sendPrize(giveaway, winners); return; }
 
+    const guildName = (await client.guilds.fetch(giveaway.guild_id)).name
+
     const keys = giveaway.key.split(',').map((k) => k.trim()).filter(Boolean);
 
     for (const [index, winner] of winners.entries()) {
@@ -37,7 +40,7 @@ export async function sendKey(giveaway: GiveawayRow, winners: Winner[]) {
             const user = await client.users.fetch(winner.discord_id);
             
             const messageContent =
-                `Congratulations! You have won ${giveaway.prize} from a [giveaway](https://discord.com/channels/${giveaway.guild_id}/${giveaway.channel_id}/${giveaway.message_id}) in ${process.env.MAIN_GUILD_NAME}.\n` +
+                `Congratulations! You have won ${giveaway.prize} from a [giveaway](https://discord.com/channels/${giveaway.guild_id}/${giveaway.channel_id}/${giveaway.message_id}) in ${guildName}.\n` +
                 `Please redeem your key as soon as possible and send proof of redemption in this DM.\n\n` +
                 `Key for ${giveaway.prize}: ||\`${key}\`||\n\n` +
                 `> How do I send you proof of redemption?\n` +
@@ -51,17 +54,19 @@ export async function sendKey(giveaway: GiveawayRow, winners: Winner[]) {
 }
 
 export async function sendPrize(giveaway: GiveawayRow, winners: Winner[]) {
+    const guildName = (await client.guilds.fetch(giveaway.guild_id)).name
+
     for (const [index, winner] of winners.entries()) {
         try {
             const user = await client.users.fetch(winner.discord_id);
 
             const redemptionText = giveaway.requires_steam ?
-                'As this is a game, you must reply to this message with a screenshot proving you redeemed the game as soon as you receive the key.' +
+                'As this is a game, you must reply to this message with a screenshot proving you redeemed the game as soon as you receive the key.\n' +
                 `> How do I send you proof of redemption?\n` +
                 `Simple! Just visit [this link](<https://store.steampowered.com/account/licenses/>), take a screenshot and reply to this message with it. You may blur out personal information, but the game name **must** be visible.\n\n` : '';
             
             const messageContent =
-                `Congratulations! You have won ${giveaway.prize} from a [giveaway](https://discord.com/channels/${giveaway.guild_id}/${giveaway.channel_id}/${giveaway.message_id}) in ${process.env.MAIN_GUILD_NAME}.\n` +
+                `Congratulations! You have won ${giveaway.prize} from a [giveaway](https://discord.com/channels/${giveaway.guild_id}/${giveaway.channel_id}/${giveaway.message_id}) in ${guildName}.\n` +
                 `The giveaway host will reach out to you shortly.\n` +
                 `${redemptionText}\n`
 
@@ -107,6 +112,12 @@ export async function hasRole(userId: string, guildId: string, roleId: string): 
         console.error('Failed to update roles:', error);
         return false;
     }
+}
+
+export async function sendMessage(userId: string, message: string) {
+    const member = await client.users.fetch(userId);
+
+    await member.send(message);
 }
 
 client.once(Events.ClientReady, (readyClient) => {
@@ -326,6 +337,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
             });
             return;
         }
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId === 'start_giveaway_modal') {
+        await modalSubmission(interaction)
     }
 })
 

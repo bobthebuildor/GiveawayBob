@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, ChatInputCommandInteraction, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, TextChannel, MessageFlags, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder } from 'discord.js';
+import { SlashCommandBuilder, ChatInputCommandInteraction, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, TextChannel, MessageFlags, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, GuildChannel, ModalBuilder, TextInputBuilder, TextInputStyle, LabelBuilder, ModalMessageModalSubmitInteraction, ModalSubmitInteraction } from 'discord.js';
 import ms from 'ms';
 import { db, GiveawayRow } from '../../db';
 import { endGiveaway, pickWinners } from '../../giveawayManager';
@@ -37,6 +37,11 @@ export const data = new SlashCommandBuilder()
     )
     .addSubcommand((sub) =>
         sub
+            .setName('create')
+            .setDescription('Start a new giveaway using a UI form')
+    )
+    .addSubcommand((sub) =>
+        sub
             .setName('end')
             .setDescription('End an active giveaway immediatly')
             .addStringOption((opt) =>
@@ -59,6 +64,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
     const subcommand = interaction.options.getSubcommand();
 
     if (subcommand === 'start') { await start(interaction); return;}
+    if (subcommand === 'create') { await create(interaction); return;}
     if (subcommand === 'reroll') { await reroll(interaction); return;}
     if (subcommand === 'end') { await end(interaction); return;}
 }
@@ -126,11 +132,23 @@ async function start(interaction: ChatInputCommandInteraction) {
 
     embed.addActionRowComponents(row);
 
-    await interaction.reply({
+    if (!(interaction.channel instanceof TextChannel) && !(interaction.channel instanceof ThreadChannel)) {
+        await interaction.reply({
+            content: 'Giveaways can only be started in text channels or threads.',
+            flags: MessageFlags.Ephemeral
+        });
+        return;
+    }
+
+    const message = await interaction.channel.send({
         flags: MessageFlags.IsComponentsV2 as const,
         components: [embed]
     });
-    const message = await interaction.fetchReply();
+
+    await interaction.reply({
+        content: 'Giveaway started!',
+        flags: MessageFlags.Ephemeral
+    });
 
     db.prepare(
         `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, steam_id, prize_image, requires_steam, key, winner_count, end_time, winners)
@@ -146,6 +164,179 @@ async function start(interaction: ChatInputCommandInteraction) {
         requiresSteam? 1 : 0,
         steamKey?.toString() || null,
         winnerCount, 
+        endTime,
+        null
+    );
+}
+
+export async function create(interaction: ChatInputCommandInteraction) {
+    const modal = new ModalBuilder()
+        .setCustomId('start_giveaway_modal')
+        .setTitle('Start a Giveaway');
+
+    const prizeLabel = new LabelBuilder()
+        .setLabel("Prize Name (or a Steam link if it's a game)")
+        .setTextInputComponent(
+            new TextInputBuilder()
+                .setCustomId('prize')
+                .setStyle(TextInputStyle.Short)
+                .setPlaceholder('e.g. https://store.steampowered.com/app/220/HalfLife_2/')
+                .setRequired(true)
+        );
+
+    const durationLabel = new LabelBuilder()
+        .setLabel('Duration')
+        .setDescription('How long the giveaway will last for')
+        .setTextInputComponent(
+            new TextInputBuilder()
+                .setCustomId('duration')
+                .setStyle(TextInputStyle.Short)
+                .setPlaceholder('1d')
+                .setRequired(true)
+        );
+
+    const winnerCountLabel = new LabelBuilder()
+        .setLabel('Number of Winners')
+        .setTextInputComponent(
+            new TextInputBuilder()
+                .setCustomId('winner_count')
+                .setStyle(TextInputStyle.Short)
+                .setValue('1')
+                .setRequired(true)
+        );
+
+    const steamKeyLabel = new LabelBuilder()
+        .setLabel('Steam Key (Optional)')
+        .setDescription('This will be delivered to the winners upon giveaway draw')
+        .setTextInputComponent(
+            new TextInputBuilder()
+                .setCustomId('steam_key')
+                .setStyle(TextInputStyle.Short)
+                .setPlaceholder('XXXXX-XXXXX-XXXXX (separate with a comma and no spaces for multiple keys)')
+                .setRequired(false)
+        );
+
+    modal.addLabelComponents(
+        prizeLabel,
+        durationLabel,
+        winnerCountLabel,
+        steamKeyLabel
+    );
+
+    await interaction.showModal(modal);
+}
+
+export async function modalSubmission(interaction: ModalSubmitInteraction) {
+    if (!(interaction.channel instanceof TextChannel) && !(interaction.channel instanceof ThreadChannel)) {
+        await interaction.reply({
+            content: 'Giveaways can only be started in text channels or threads.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+
+    const rawPrize = interaction.fields.getTextInputValue('prize');
+    const durationStr = interaction.fields.getTextInputValue('duration');
+    const winnerCount = parseInt(interaction.fields.getTextInputValue('winner_count'), 10);
+    const steamKeyInput = interaction.fields.getTextInputValue('steam_key') || null;
+
+    if (Number.isNaN(winnerCount) || winnerCount < 1) {
+        await interaction.reply({
+            content: 'There must be at least a single winner.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+
+    const durationMs = ms(durationStr as ms.StringValue);
+    if (!durationMs || durationMs < 5000) {
+        await interaction.reply({
+            content: 'Duration must be at least **5** seconds.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+    let steamKey;
+    if (steamKeyInput && steamKeyInput.includes(',')) {
+        steamKey = steamKeyInput
+            .split(',')
+            .map((item) => item.trim())
+            .filter((item) => item.length > 0);
+    } else {
+        steamKey = steamKeyInput;
+    }
+
+    const appId = getSteamAppId(rawPrize);
+    const requiresSteam = Boolean(appId);
+    const steamInfo = appId ? await getSteamName(appId) : null;
+    const prize = steamInfo !== null ? `[${steamInfo?.name}](https://s.team/a/${appId})` : rawPrize;
+
+    let image = null;
+    if (steamInfo !== null) {
+        image = new MediaGalleryBuilder().addItems(
+            new MediaGalleryItemBuilder({
+                description: 'Game Image',
+                media: {
+                    url: steamInfo?.header_image,
+                },
+            })
+        );
+    }
+
+    const endTime = Date.now() + durationMs;
+    const endTimestamp = Math.floor(endTime / 1000);
+
+    const embed = new ContainerBuilder()
+        .setAccentColor(0x5865f2)
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${prize}`));
+
+    if (image && image !== null) embed.addMediaGalleryComponents(image);
+
+    embed.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+            `**Ends:** <t:${endTimestamp}:R> (<t:${endTimestamp}:f>)\n` +
+            `**Hosted by:** <@${interaction.user.id}>\n` +
+            `**Winners:** ${winnerCount}\n` +
+            `**Entries:** 0`
+        )
+    );
+
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+            .setCustomId('join_giveaway')
+            .setLabel('Enter')
+            .setEmoji('🎉')
+            .setStyle(ButtonStyle.Primary)
+    );
+
+    embed.addActionRowComponents(row);
+
+    const message = await interaction.channel.send({
+        flags: MessageFlags.IsComponentsV2 as const,
+        components: [embed],
+    });
+
+    await interaction.editReply({
+        content: 'Giveaway started!',
+    });
+
+    db.prepare(
+        `INSERT INTO giveaways (message_id, channel_id, guild_id, host, prize, steam_id, prize_image, requires_steam, key, winner_count, end_time, winners)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+        message.id,
+        interaction.channelId,
+        interaction.guildId!,
+        interaction.user.id,
+        prize,
+        appId,
+        steamInfo?.header_image || null,
+        requiresSteam ? 1 : 0,
+        steamKey?.toString() || null,
+        winnerCount,
         endTime,
         null
     );
