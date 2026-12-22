@@ -100,7 +100,7 @@ async function start(interaction: ChatInputCommandInteraction) {
         }))
     }
 
-    const durationMs = ms(durationStr as ms.StringValue);
+    const durationMs = parseDuration(durationStr);
     if (!durationMs || durationMs < 5000) {
         await interaction.reply({ content: 'Duration must be at least **5** seconds.', flags: MessageFlags.Ephemeral });
         return;
@@ -248,7 +248,7 @@ export async function modalSubmission(interaction: ModalSubmitInteraction) {
         return;
     }
 
-    const durationMs = ms(durationStr as ms.StringValue);
+    const durationMs = parseDuration(durationStr);
     if (!durationMs || durationMs < 5000) {
         await interaction.reply({
             content: 'Duration must be at least **5** seconds.',
@@ -434,4 +434,18 @@ export function getSteamAppId(input: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function parseDuration(input: string) {
+    const parts = input.match(/\d+(?:\.\d+)?\s*[a-zA-Z]+/g);
+    if (!parts) return null;
+
+    let total = 0;
+    for (const part of parts) {
+        const value = ms(part as ms.StringValue);
+        if (!value) return null;
+        total += value;
+    }
+
+    return total;
 }
