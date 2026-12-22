@@ -5,6 +5,7 @@ import * as linkSteamCommand from './discord/commands/linkSteam';
 import * as linkSteamChannelCommand from './discord/commands/linkSteamChannel';
 import * as restrictionCommand from './discord/commands/restriction';
 import * as wipeDatabaseCommand from './discord/commands/wipeDatabase';
+import * as userCommand from './discord/commands/user';
 import { startGiveawayManager } from './giveawayManager';
 import { db, GiveawayRow, User, Winner } from './db';
 import { getSteamAge, ownsGame, SteamUserResponse } from './steamUtils';
@@ -148,6 +149,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
             await wipeDatabaseCommand.execute(interaction);
             return;
         }
+        if (interaction.commandName === 'user') {
+            await userCommand.execute(interaction);
+            return;
+        }
     }
 
     if (interaction.isButton() && interaction.customId === 'join_giveaway') {
@@ -164,8 +169,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
             }
 
             const user = db
-                    .prepare('SELECT * FROM linked_accounts WHERE discord_id = ?')
-                    .get(interaction.user.id) as User | undefined;
+                .prepare('SELECT * FROM linked_accounts WHERE discord_id = ?')
+                .get(interaction.user.id) as User | undefined;
 
             if (interaction.user.id == giveaway.host) {
                 await interaction.editReply({ content: "You silly cow! You can't join your own giveaway!"});

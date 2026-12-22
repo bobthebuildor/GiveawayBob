@@ -5,6 +5,7 @@ import * as linkSteamCommand from './commands/linkSteam';
 import * as restrictionCommand from './commands/restriction';
 import * as linkSteamChannelCommand from './commands/linkSteamChannel';
 import * as wipeDatabaseCommand from './commands/wipeDatabase';
+import * as userCommand from './commands/user';
 
 dotenv.config();
 
@@ -16,7 +17,7 @@ if (!token || !appId) {
     process.exit(1);
 }
 
-const commands = [giveawayCommand.data.toJSON(), linkSteamCommand.data.toJSON(), restrictionCommand.data.toJSON(), linkSteamChannelCommand.data.toJSON(), wipeDatabaseCommand.data.toJSON()];
+const commands = [giveawayCommand.data.toJSON(), linkSteamCommand.data.toJSON(), restrictionCommand.data.toJSON(), linkSteamChannelCommand.data.toJSON(), wipeDatabaseCommand.data.toJSON(), userCommand.data.toJSON()];
 const rest = new REST({ version: '10' }).setToken(token);
 
 (async () => {
