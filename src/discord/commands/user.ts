@@ -38,7 +38,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 
     await interaction.reply({
         content: `Information about: <@${discordId}>\n` +
-            `* [Their Steam account](https://steamcommunity.com/profiles/${user?.steam_id}) was linked <t:${user.linked_at / 1000}:F>\n` +
+            `* [Their Steam account](https://steamcommunity.com/profiles/${user?.steam_id}) was linked <t:${Math.floor(user.linked_at / 1000)}:F>\n` +
             `* Their restriction status: ${user?.is_restricted}\n` +
             expiryString,
         flags: MessageFlags.Ephemeral,
