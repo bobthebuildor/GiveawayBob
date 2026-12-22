@@ -30,7 +30,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
         return;
     }
 
-    let expiryString;
+    let expiryString = ``;
 
     if (user?.restriction_expires) {
         expiryString = `They are restricted until <t:${user.restriction_expires}:F>`;
@@ -38,7 +38,7 @@ export async function execute(interaction: ChatInputCommandInteraction) {
 
     await interaction.reply({
         content: `Information about: <@${discordId}>\n` +
-            `* [Their Steam account](https://steamcommunity.com/profiles/${user?.steam_id}) was linked <t:${user.linked_at}:F>\n` +
+            `* [Their Steam account](https://steamcommunity.com/profiles/${user?.steam_id}) was linked <t:${user.linked_at / 1000}:F>\n` +
             `* Their restriction status: ${user?.is_restricted}\n` +
             expiryString,
         flags: MessageFlags.Ephemeral,
