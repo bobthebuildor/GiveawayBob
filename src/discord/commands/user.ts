@@ -16,7 +16,7 @@ export const data = new SlashCommandBuilder()
         );
 
 export async function execute(interaction: ChatInputCommandInteraction) {
-    const discordId = interaction.options.getString('id', true);
+    const discordId = interaction.options.getString('discord_id', true);
 
     const user = db
         .prepare('SELECT * FROM linked_accounts WHERE discord_id = ?')
