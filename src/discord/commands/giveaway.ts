@@ -370,7 +370,7 @@ async function reroll(interaction: ChatInputCommandInteraction) {
         count = giveaway?.winner_count ?? null;
     }
 
-    const winners = pickWinners(messageId, count);
+    const winners = await pickWinners(messageId, count);
     if (winners.length === 0) {
         await interaction.reply({ content: 'No entrants to reroll from.', flags: [ MessageFlags.Ephemeral ]});
         return;

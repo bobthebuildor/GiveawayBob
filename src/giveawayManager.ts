@@ -1,6 +1,7 @@
 import { Client, TextChannel, ActionRowBuilder, ButtonBuilder, ButtonStyle, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryItemBuilder, messageLink} from 'discord.js';
-import { db, GiveawayRow, Winner } from './db';
+import { db, GiveawayRow, User, Winner } from './db';
 import { sendKey } from '.';
+import { ownsGame } from './steamUtils';
 
 const remindedWinners = new Set<string>();
 
@@ -62,18 +63,46 @@ export function startGiveawayManager(client: Client) {
     }, 5000);
 };
 
-export function pickWinners(messageId: string, count: number): Winner[] {
+export async function pickWinners(messageId: string, count: number): Promise<Winner[]> {
     const rows = db
         .prepare('SELECT discord_id FROM entries WHERE message_id = ?')
         .all(messageId) as unknown as { discord_id: string }[];
     
+    const giveaway = db
+        .prepare('SELECT * FROM giveaways WHERE message_id = ?')
+        .get(messageId) as GiveawayRow | undefined;
+    
+    const getLinkedAccount = db.prepare(
+        'SELECT * FROM linked_accounts WHERE discord_id = ?'
+    );
+    
+    if (!giveaway) { return []; }
+    
     const pool = rows.map((r) => r.discord_id);
     const winners: Winner[] = [];
-    const limit = Math.min(count, pool.length);
 
-    for (let i = 0; i < limit; i++) {
+    while (winners.length < count && pool.length > 0) {
         const idx = Math.floor(Math.random() * pool.length);
         const discord_id = pool.splice(idx, 1)[0];
+
+        if (giveaway?.requires_steam) {
+            const user = getLinkedAccount.get(discord_id) as User | undefined;
+
+            if (!user?.steam_id || !giveaway.steam_id) {
+                continue;
+            }
+
+            try {
+                const winnerOwnsGame = await ownsGame(user.steam_id, giveaway.steam_id)
+                if (winnerOwnsGame) {
+                    continue;
+                }
+            } catch (error) {
+                console.error(`Failed to check Steam ownership for ${discord_id}:`, error);
+                continue;
+            }
+        }
+
         winners.push({
             discord_id,
             has_submitted_proof: false,
@@ -105,7 +134,7 @@ export async function endGiveaway(client: Client, messageId: string): Promise<bo
     const message = await channel.messages.fetch(giveaway.message_id).catch(() => null);
     if (!message) return true;
 
-    const winners = pickWinners(giveaway.message_id, giveaway.winner_count);
+    const winners = await pickWinners(giveaway.message_id, giveaway.winner_count);
     const totalEntries = (
         db.prepare('SELECT COUNT(*) as count FROM entries WHERE message_id = ?').get(messageId) as unknown as { count: number }
     ).count;
