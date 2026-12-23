@@ -62,7 +62,7 @@ export async function sendPrize(giveaway: GiveawayRow, winners: Winner[]) {
             const user = await client.users.fetch(winner.discord_id);
 
             const redemptionText = giveaway.requires_steam ?
-                'As this is a game, you must reply to this message with a screenshot proving you redeemed the game as soon as you receive the key.\n' +
+                'As this is a game, you must reply to this message with a screenshot proving you redeemed the game as soon as you receive the key.\n\n' +
                 `> How do I send you proof of redemption?\n` +
                 `Simple! Just visit [this link](<https://store.steampowered.com/account/licenses/>), take a screenshot and reply to this message with it. You may blur out personal information, but the game name **must** be visible.\n\n` : '';
             
