@@ -93,8 +93,8 @@ export async function pickWinners(messageId: string, count: number): Promise<Win
             }
 
             try {
-                const winnerOwnsGame = await ownsGame(user.steam_id, giveaway.steam_id)
-                if (winnerOwnsGame) {
+                const steamRes = await ownsGame(user.steam_id, giveaway.steam_id)
+                if (steamRes.ownsGame === true) {
                     continue;
                 }
             } catch (error) {
